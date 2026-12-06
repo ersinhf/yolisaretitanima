@@ -172,7 +172,7 @@ görüntüsünden öğrenir.
 
 ## 5. Sonuçlar
 
-Tüm deneyler tek bir NVIDIA RTX 4070 (12 GB) üzerinde yapıldı. Test setleri eğitim ve model
+Tüm deneyler tek bir orta sınıf NVIDIA ekran kartı (12 GB) üzerinde yapıldı. Test setleri eğitim ve model
 seçimi sırasında hiç kullanılmadı. Model ve ayar seçimleri yalnızca doğrulama setine göre yapıldı.
 
 ### 5.1 Sınıflandırma (GTSRB test seti, 12 630 görüntü)

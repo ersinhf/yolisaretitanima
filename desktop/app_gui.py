@@ -47,7 +47,7 @@ PALETTE = {
     "bg": "#f3f2ef", "surface": "#ffffff", "hover": "#f7f6f3",
     "line": "#d9d6cf", "line2": "#e6e3dd", "line_dark": "#b9b5ac",
     "text": "#1f1e1c", "muted": "#6b6862", "faint": "#a4a09a",
-    "accent": "#1f4f8f", "accent_dark": "#173c6e", "sel": "#dfe7f2",
+    "accent": "#1f4f8f", "accent_dark": "#173c6e", "sel": "#dfe7f2", "track": "#d3dce8",
     "stage": "#161616", "ok": "#2e7d32", "bad": "#b3261e",
 }
 
@@ -165,7 +165,7 @@ class Gallery(ttk.Frame):
                      cursor="hand2")
         li = tk.Label(f, image=photo, bg=P["surface"])
         li.pack(padx=6, pady=(6, 4))
-        wrap = int((THUMB + 16) * self.k)
+        wrap = THUMB + 14
         t1 = tk.Label(f, text=title, bg=P["surface"], fg=P["text"], font=("Segoe UI", 8, "bold"),
                       wraplength=wrap, justify="center")
         t2 = tk.Label(f, text=sub, bg=P["surface"], fg=P["muted"], font=("Segoe UI", 8))
@@ -192,10 +192,13 @@ class Gallery(ttk.Frame):
 
     def relayout(self):
         width = max(self.cv.winfo_width(), 100)
-        cell = int((THUMB + 34) * self.k)
+        cell = THUMB + int(30 * self.k)
         cols = max(1, width // cell)
+        # Eşit genişlikte sütunlar: kartlar satırı boşluk bırakmadan doldurur
+        for c in range(max(cols, self.inner.grid_size()[0])):
+            self.inner.grid_columnconfigure(c, weight=1 if c < cols else 0, uniform="kart" if c < cols else "")
         for i, key in enumerate(self.order):
-            self.items[key][0].grid(row=i // cols, column=i % cols, padx=(0, 6), pady=(0, 6), sticky="n")
+            self.items[key][0].grid(row=i // cols, column=i % cols, padx=(0, 6), pady=(0, 6), sticky="nsew")
         self.cv.itemconfigure(self.win, width=width)
 
     def _popup(self, e, key):
@@ -319,10 +322,15 @@ class App:
         st.map("TCombobox", fieldbackground=[("readonly", P["surface"]), ("disabled", P["bg"])],
                foreground=[("disabled", P["faint"])], bordercolor=[("focus", P["accent"]), ("active", P["line_dark"])],
                selectbackground=[("readonly", P["surface"])], selectforeground=[("readonly", P["text"])])
-        st.configure("Horizontal.TScale", background=P["surface"], troughcolor=P["line2"], bordercolor=P["line"],
-                     lightcolor=P["surface"], darkcolor=P["surface"], sliderthickness=int(14 * k),
-                     gripcount=0, sliderlength=int(12 * k))
-        st.map("Horizontal.TScale", background=[("active", P["hover"])])
+        # Kaydırıcılar: açık mavi-gri oluk, vurgu renginde tutamak
+        st.configure("Horizontal.TScale", background=P["accent"], troughcolor=P["track"], bordercolor=P["track"],
+                     lightcolor=P["accent"], darkcolor=P["accent"], sliderthickness=int(14 * k),
+                     gripcount=0, sliderlength=int(12 * k), troughrelief="flat")
+        st.map("Horizontal.TScale",
+               background=[("disabled", P["line2"]), ("active", P["accent_dark"])],
+               lightcolor=[("disabled", P["line2"]), ("active", P["accent_dark"])],
+               darkcolor=[("disabled", P["line2"]), ("active", P["accent_dark"])],
+               bordercolor=[("disabled", P["line2"])])
         st.configure("Horizontal.TProgressbar", background=P["accent"], troughcolor=P["line2"],
                      bordercolor=P["line2"], lightcolor=P["accent"], darkcolor=P["accent"], thickness=int(6 * k))
         st.configure("TScrollbar", background=P["bg"], troughcolor=P["bg"], bordercolor=P["bg"],
@@ -420,28 +428,34 @@ class App:
         self.canvas.bind("<Configure>", self.on_canvas_resize)
         self.placeholder = True
         # Oynatıcı denetimleri (yalnızca video/kamera modunda görünür)
-        self.player = ttk.Frame(left, padding=(0, 6, 0, 0))
-        self.back_btn = ttk.Button(self.player, text="− 5 sn", width=7, command=lambda: self.jump(-5))
-        self.play_btn = ttk.Button(self.player, text="Duraklat", width=10, command=self.toggle_pause)
-        self.fwd_btn = ttk.Button(self.player, text="+ 5 sn", width=7, command=lambda: self.jump(5))
+        # Üstte tam genişlikte zaman çubuğu, altında düğmeler (dar pencerede de çubuk uzun kalır)
+        k = self.k
+        self.player = ttk.Frame(left, padding=(0, int(4 * k), 0, 0))
+        tl_row = ttk.Frame(self.player)
+        tl_row.pack(fill="x")
+        ctl_row = ttk.Frame(self.player, padding=(0, int(6 * k), 0, 0))
+        ctl_row.pack(fill="x")
         self.pos_var = tk.DoubleVar(value=0)
-        self.timeline = ttk.Scale(self.player, from_=0, to=1, variable=self.pos_var)
+        self.timeline = ttk.Scale(tl_row, from_=0, to=1, variable=self.pos_var)
         self.timeline.bind("<ButtonPress-1>", lambda e: setattr(self, "dragging", True))
         self.timeline.bind("<ButtonRelease-1>", self.on_timeline_release)
-        self.time_lbl = ttk.Label(self.player, text="00:00.0 / 00:00.0", width=17)
+        self.time_lbl = ttk.Label(tl_row, text="00:00.0 / 00:00.0", width=17, anchor="e")
+        self.timeline.pack(side="left", fill="x", expand=True)
+        self.time_lbl.pack(side="left", padx=(int(10 * k), 0))
+        self.back_btn = ttk.Button(ctl_row, text="− 5 sn", width=7, command=lambda: self.jump(-5))
+        self.play_btn = ttk.Button(ctl_row, text="Duraklat", width=10, command=self.toggle_pause)
+        self.fwd_btn = ttk.Button(ctl_row, text="+ 5 sn", width=7, command=lambda: self.jump(5))
+        for w in (self.back_btn, self.play_btn, self.fwd_btn):
+            w.pack(side="left", padx=(0, int(6 * k)))
+        self.realtime_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(ctl_row, text="Gerçek hız", variable=self.realtime_var,
+                        command=lambda: self.ctrl.__setitem__("realtime", self.realtime_var.get())).pack(side="right")
         self.step_var = tk.StringVar(value=next(iter(STEPS)))
-        self.step_box = ttk.Combobox(self.player, textvariable=self.step_var, values=list(STEPS),
+        self.step_box = ttk.Combobox(ctl_row, textvariable=self.step_var, values=list(STEPS),
                                      state="readonly", width=20)
         self.step_box.bind("<<ComboboxSelected>>",
                            lambda e: self.ctrl.__setitem__("step", STEPS[self.step_var.get()]))
-        for w in (self.back_btn, self.play_btn, self.fwd_btn):
-            w.pack(side="left", padx=(0, 4))
-        self.timeline.pack(side="left", fill="x", expand=True, padx=6)
-        self.time_lbl.pack(side="left")
-        self.step_box.pack(side="left", padx=(8, 0))
-        self.realtime_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(self.player, text="Gerçek hız", variable=self.realtime_var,
-                        command=lambda: self.ctrl.__setitem__("realtime", self.realtime_var.get())).pack(side="left", padx=(8, 0))
+        self.step_box.pack(side="right", padx=(0, int(14 * k)))
         self.player_on = False
         self.cap_lbl = ttk.Label(left, text="", padding=(0, 4))
         self.cap_lbl.pack(fill="x", side="bottom")
@@ -468,7 +482,6 @@ class App:
         hdr = ttk.Frame(side, padding=(0, 8, 0, 2))
         hdr.pack(fill="x")
         ttk.Label(hdr, text="Levha görüntüleri", style="Title.TLabel").pack(side="left")
-        ttk.Label(hdr, text="sağ tık: etiketle / yanlış tespit", style="Hint.TLabel").pack(side="right")
         self.gallery = Gallery(side, self.on_gallery_click, self.on_gallery_wrong, self.on_gallery_label, self.k)
         self.gallery.pack(fill="both", expand=True)
         row = ttk.Frame(side, padding=(0, 6, 0, 0))

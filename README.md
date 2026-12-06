@@ -20,7 +20,7 @@ Sonuçlar ve yorumlar için: [docs/RAPOR.md](docs/RAPOR.md)
 | Sınıflandırma, GTSRB test (3 tekrar ort.) | ResNet18 **%99,46**, CNN+CLAHE %99,17, klasik HOG+SVM %90,32 |
 | Levha tespiti, GTSDB test | YOLOv8s **mAP@0.5 = 0,986** |
 | Uçtan uca, GTSDB test | İki aşamalı **mAP@0.5 = 0,98**, tek aşamalı 43 sınıflı YOLO 0,62 |
-| Hız (RTX 4070, 1360×800) | ~12 ms/kare, video demosu 55 FPS |
+| Hız (orta sınıf bir NVIDIA GPU, 1360×800) | ~12 ms/kare, video demosu 55 FPS |
 | Türk levhaları (sentetik, ince ayarsız) | ResNet18 %91; DUR %100, yasak sonu levhaları zayıf |
 | Türk sahnelerinde tespit | Roboflow testi recall 0,10 → **0,96**, ETÜ testi recall 0,40 → **0,79** |
 | Sınıflandırıcı | 166 sınıf: 43 GTSRB + Levha değil + Tanınmayan + 118 Türk levhası/panosu + 3 trafik ışığı rengi |
@@ -129,7 +129,7 @@ pip install -r requirements.txt
 
 Tüm komutlar proje klasöründen çalıştırılır.
 
-| Adım | Komut | Ne yapar | Süre (RTX 4070) |
+| Adım | Komut | Ne yapar | Süre (orta sınıf GPU'da) |
 |---|---|---|---|
 | 1 | `python src/download_data.py` | GTSRB'yi indirir (sınıflandırma, 43 sınıf) | ~5 dk |
 | 2 | `python src/analyze_data.py` | Veri analizi grafikleri → `outputs/eda/` | ~1 dk |

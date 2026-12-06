@@ -15,3 +15,4 @@ kayitlar/
 YolIsaretiTanima.exe
 models/yedek/
 outputs/detection/egitim_*_log.txt
+release/

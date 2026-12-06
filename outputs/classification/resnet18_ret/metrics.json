@@ -1,0 +1,25 @@
+{
+  "model": "resnet18",
+  "clahe": false,
+  "augment": true,
+  "input_size": 112,
+  "params": 11199597,
+  "epochs": 15,
+  "best_epoch": 15,
+  "val_acc": 0.9907624431269819,
+  "test_acc": 0.9946159936658749,
+  "test_macro_f1": 0.9952926564271147,
+  "test_errors": 68,
+  "test_total": 12630,
+  "train_time_s": 844.6,
+  "inference_ms_batch1": 4.158,
+  "model_size_mb": 44.88,
+  "gtsrb_yanlis_ret_orani": 0.002454473475851148,
+  "gtsrb_taninmayan_orani": 0.0011876484560570072,
+  "levha_degil_ret_orani": 0.947069943289225,
+  "taninmayan_dogru_orani": 0.9759136212624585,
+  "ret_dogrulama_ornek": {
+    "levha_degil": 529,
+    "taninmayan": 1204
+  }
+}

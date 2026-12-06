@@ -1,0 +1,49 @@
+                                  precision    recall  f1-score   support
+
+                   Hız sınırı 20     1.0000    1.0000    1.0000        60
+                   Hız sınırı 30     0.9587    0.9986    0.9782       720
+                   Hız sınırı 50     0.9973    0.9973    0.9973       750
+                   Hız sınırı 60     0.9977    0.9756    0.9865       450
+                   Hız sınırı 70     0.9985    0.9970    0.9977       660
+                   Hız sınırı 80     0.9571    0.9921    0.9743       630
+              Hız sınırı 80 sonu     1.0000    0.9867    0.9933       150
+                  Hız sınırı 100     0.9868    1.0000    0.9934       450
+                  Hız sınırı 120     1.0000    0.9667    0.9831       450
+      Öndeki taşıtı geçmek yasak     1.0000    1.0000    1.0000       480
+     Kamyonlar için geçmek yasak     1.0000    1.0000    1.0000       660
+                Kavşakta ana yol     0.9976    1.0000    0.9988       420
+                         Ana yol     0.9985    0.9884    0.9934       690
+                         Yol ver     0.9986    0.9972    0.9979       720
+                             Dur     1.0000    1.0000    1.0000       270
+                   Taşıt giremez     0.9676    0.9952    0.9812       210
+                  Kamyon giremez     1.0000    1.0000    1.0000       150
+              Girişi olmayan yol     1.0000    0.9861    0.9930       360
+                          Dikkat     0.9871    0.9821    0.9846       390
+            Sola tehlikeli viraj     1.0000    1.0000    1.0000        60
+            Sağa tehlikeli viraj     0.8654    1.0000    0.9278        90
+      Tehlikeli devamlı virajlar     0.9516    0.6556    0.7763        90
+                     Kasisli yol     1.0000    0.7833    0.8785       120
+                      Kaygan yol     1.0000    1.0000    1.0000       150
+              Sağdan daralan yol     1.0000    0.9889    0.9944        90
+                   Yol çalışması     0.9444    0.9917    0.9675       480
+            Işıklı işaret cihazı     0.9889    0.9889    0.9889       180
+                     Yaya geçidi     0.9836    1.0000    0.9917        60
+                     Okul geçidi     0.9868    0.9933    0.9900       150
+              Bisiklet geçebilir     0.9890    1.0000    0.9945        90
+                  Gizli buzlanma     1.0000    0.9933    0.9967       150
+       Vahşi hayvanlar geçebilir     0.9963    0.9889    0.9926       270
+            Bütün yasaklama sonu     1.0000    1.0000    1.0000        60
+       İleriden sağa mecburi yön     1.0000    1.0000    1.0000       210
+       İleriden sola mecburi yön     1.0000    1.0000    1.0000       120
+               İleri mecburi yön     0.9974    1.0000    0.9987       390
+       İleri ve sağa mecburi yön     0.9677    1.0000    0.9836       120
+       İleri ve sola mecburi yön     1.0000    0.9833    0.9916        60
+                  Sağdan gidiniz     0.9985    0.9768    0.9875       690
+                  Soldan gidiniz     0.9775    0.9667    0.9721        90
+           Ada etrafında dönünüz     0.8381    0.9778    0.9026        90
+               Geçme yasağı sonu     1.0000    1.0000    1.0000        60
+Kamyonlar için geçme yasağı sonu     0.9753    0.8778    0.9240        90
+
+                        accuracy                         0.9871     12630
+                       macro avg     0.9839    0.9774    0.9793     12630
+                    weighted avg     0.9876    0.9871    0.9869     12630

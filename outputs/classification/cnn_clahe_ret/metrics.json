@@ -1,0 +1,25 @@
+{
+  "model": "cnn",
+  "clahe": true,
+  "augment": true,
+  "input_size": 48,
+  "params": 332045,
+  "epochs": 30,
+  "best_epoch": 19,
+  "val_acc": 0.9881399189310914,
+  "test_acc": 0.9748218527315915,
+  "test_macro_f1": 0.9784533990152114,
+  "test_errors": 318,
+  "test_total": 12630,
+  "train_time_s": 245.4,
+  "inference_ms_batch1": 0.774,
+  "model_size_mb": 1.35,
+  "gtsrb_yanlis_ret_orani": 0.013618368962787016,
+  "gtsrb_taninmayan_orani": 0.005225653206650831,
+  "levha_degil_ret_orani": 1.0,
+  "taninmayan_dogru_orani": 0.9348591549295775,
+  "ret_dogrulama_ornek": {
+    "levha_degil": 573,
+    "taninmayan": 568
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "model": "hog_svm",
+  "clahe": true,
+  "features": 926,
+  "C": 0.01,
+  "val_acc": 0.9149621212121212,
+  "test_acc": 0.9032462391132224,
+  "test_macro_f1": 0.8778016044321993,
+  "test_errors": 1222,
+  "test_total": 12630,
+  "feature_time_s": 15.5,
+  "inference_ms_per_image": 0.399
+}

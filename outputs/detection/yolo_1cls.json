@@ -1,0 +1,15 @@
+{
+  "variant": "1cls",
+  "weights": "yolov8s.pt",
+  "imgsz": 1280,
+  "test_precision": 0.986025227471001,
+  "test_recall": 0.9772522006419627,
+  "test_mAP50": 0.9862182968140367,
+  "test_mAP50_95": 0.8649579867210828,
+  "speed_ms": {
+    "preprocess": 1.7,
+    "inference": 7.92,
+    "loss": 0.0,
+    "postprocess": 0.57
+  }
+}

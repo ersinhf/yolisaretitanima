@@ -1,0 +1,17 @@
+{
+  "model": "cnn",
+  "clahe": false,
+  "augment": true,
+  "input_size": 48,
+  "params": 331531,
+  "epochs": 30,
+  "best_epoch": 27,
+  "val_acc": 0.9982954545454545,
+  "test_acc": 0.990577988915281,
+  "test_macro_f1": 0.9869536405064578,
+  "test_errors": 119,
+  "test_total": 12630,
+  "train_time_s": 141.4,
+  "inference_ms_batch1": 0.648,
+  "model_size_mb": 1.34
+}

@@ -1,0 +1,29 @@
+{
+  "variant": "1cls",
+  "weights": "models/yolo_1cls_tr.pt",
+  "imgsz": 1280,
+  "test_precision": 0.9736027052094719,
+  "test_recall": 0.9778393351800554,
+  "test_mAP50": 0.9909371557794198,
+  "test_mAP50_95": 0.8890882948575072,
+  "speed_ms": {
+    "preprocess": 1.72,
+    "inference": 7.6,
+    "loss": 0.0,
+    "postprocess": 0.62
+  },
+  "ek_test": {
+    "veri": "data/det_tr/data_rf.yaml",
+    "precision": 0.9442579658147783,
+    "recall": 0.9418918918918919,
+    "mAP50": 0.9597301442336208,
+    "mAP50_95": 0.7132829482821618
+  },
+  "ek_test2": {
+    "veri": "data/det_tr/data_etu.yaml",
+    "precision": 0.7325099791937791,
+    "recall": 0.7640117994100295,
+    "mAP50": 0.759563033793456,
+    "mAP50_95": 0.607904297637889
+  }
+}

@@ -1,0 +1,17 @@
+.venv/
+data/
+models/*.pt
+runs/
+__pycache__/
+*.pt
+# Rapordaki grafikler outputs/ altında: yalnızca büyük/ara dosyalar dışarıda
+outputs/logs/
+outputs/**/*.mp4
+outputs/**/*.npy
+outputs/pipeline/deneme.jpg
+kayitlar/
+
+# Derlenmiş exe (Releases'e yüklenir), model yedekleri, uzun eğitim günlükleri
+YolIsaretiTanima.exe
+models/yedek/
+outputs/detection/egitim_*_log.txt

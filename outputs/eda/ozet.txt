@@ -1,0 +1,26 @@
+GTSRB VERİ SETİ ÖZETİ
+========================================
+Sınıf sayısı          : 43
+Eğitim görüntüsü      : 26640
+Test görüntüsü        : 12630
+Eğitimdeki iz sayısı  : 888 (iz başına ~30 kare)
+
+En az örnekli sınıf   : 0 - Hız sınırı 20 (150)
+En çok örnekli sınıf  : 1 - Hız sınırı 30 (1500)
+Dengesizlik oranı     : 10.0x
+
+Genişlik  min/medyan/maks : 25 / 43 / 243
+Yükseklik min/medyan/maks : 25 / 43 / 225
+Ortalama parlaklık        : 82.2 (0-255)
+Çok karanlık (<40)       : %22.1
+
+Kategorilere göre eğitim görüntüsü:
+  Hız sınırı      :   8610 görüntü, 8 sınıf
+  Yasaklama       :   3810 görüntü, 5 sınıf
+  Yasak sonu      :    840 görüntü, 4 sınıf
+  Tehlike uyarısı :   6150 görüntü, 15 sınıf
+  Mecburi yön     :   3840 görüntü, 8 sınıf
+  Öncelik         :   3390 görüntü, 3 sınıf
+
+Test seti sınıf dağılımı eğitimle aynı oranda mı?
+  Korelasyon: 0.999

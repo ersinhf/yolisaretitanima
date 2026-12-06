@@ -1,0 +1,17 @@
+{
+  "model": "resnet18",
+  "clahe": false,
+  "augment": true,
+  "input_size": 112,
+  "params": 11198571,
+  "epochs": 15,
+  "best_epoch": 15,
+  "val_acc": 0.9977272727272727,
+  "test_acc": 0.9948535233570863,
+  "test_macro_f1": 0.9942733833772449,
+  "test_errors": 65,
+  "test_total": 12630,
+  "train_time_s": 176.5,
+  "inference_ms_batch1": 1.707,
+  "model_size_mb": 44.87
+}

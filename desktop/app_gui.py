@@ -42,6 +42,14 @@ CLASSIFIERS = {   # sıra = öncelik; ilk bulunan varsayılan olur
 STEPS = {"Her kare": 1, "Her 2. kare (2× hızlı)": 2, "Her 3. kare (3× hızlı)": 3}
 REQUIRED_MODELS = ["yolo_1cls.pt"]
 THUMB = 88
+# Arayüz renkleri: sıcak gri zemin, beyaz yüzey, tek vurgu (karayolu levhası mavisi)
+PALETTE = {
+    "bg": "#f3f2ef", "surface": "#ffffff", "hover": "#f7f6f3",
+    "line": "#d9d6cf", "line2": "#e6e3dd", "line_dark": "#b9b5ac",
+    "text": "#1f1e1c", "muted": "#6b6862", "faint": "#a4a09a",
+    "accent": "#1f4f8f", "accent_dark": "#173c6e", "sel": "#dfe7f2",
+    "stage": "#161616", "ok": "#2e7d32", "bad": "#b3261e",
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -112,9 +120,10 @@ class Gallery(ttk.Frame):
     def __init__(self, master, on_click, on_wrong, on_label, k=1.0):
         super().__init__(master)
         self.on_click, self.on_wrong, self.on_label = on_click, on_wrong, on_label
-        self.cv = tk.Canvas(self, highlightthickness=0, bg="#f4f4f4", height=int(230 * k))
+        P = PALETTE
+        self.cv = tk.Canvas(self, highlightthickness=0, bg=P["bg"], height=int(230 * k))
         sb = ttk.Scrollbar(self, orient="vertical", command=self.cv.yview)
-        self.inner = tk.Frame(self.cv, bg="#f4f4f4")
+        self.inner = tk.Frame(self.cv, bg=P["bg"])
         self.inner.bind("<Configure>", lambda e: self.cv.configure(scrollregion=self.cv.bbox("all")))
         self.win = self.cv.create_window((0, 0), window=self.inner, anchor="nw")
         self.cv.configure(yscrollcommand=sb.set)
@@ -147,18 +156,30 @@ class Gallery(ttk.Frame):
         if key in self.items:
             f, li, lt, _ = self.items[key]
             li.configure(image=photo)
-            lt.configure(text=f"{title}\n{sub}")
+            lt[0].configure(text=title)
+            lt[1].configure(text=sub)
             self.items[key] = (f, li, lt, photo)
             return
-        f = tk.Frame(self.inner, bg="#ffffff", bd=1, relief="solid", cursor="hand2")
-        li = tk.Label(f, image=photo, bg="#ffffff")
-        li.pack(padx=3, pady=(3, 0))
-        lt = tk.Label(f, text=f"{title}\n{sub}", bg="#ffffff", font=("Segoe UI", 8),
-                      wraplength=int((THUMB + 20) * self.k), justify="center")
-        lt.pack(padx=2, pady=(0, 3))
-        for w in (f, li, lt):
+        P = PALETTE
+        f = tk.Frame(self.inner, bg=P["surface"], highlightthickness=1, highlightbackground=P["line"],
+                     cursor="hand2")
+        li = tk.Label(f, image=photo, bg=P["surface"])
+        li.pack(padx=6, pady=(6, 4))
+        wrap = int((THUMB + 16) * self.k)
+        t1 = tk.Label(f, text=title, bg=P["surface"], fg=P["text"], font=("Segoe UI", 8, "bold"),
+                      wraplength=wrap, justify="center")
+        t2 = tk.Label(f, text=sub, bg=P["surface"], fg=P["muted"], font=("Segoe UI", 8))
+        t1.pack(padx=4)
+        t2.pack(padx=4, pady=(0, 6))
+        lt = (t1, t2)
+
+        def hover(on, f=f):
+            f.configure(highlightbackground=P["line_dark"] if on else P["line"])
+        for w in (f, li, t1, t2):
             w.bind("<Button-1>", lambda e, k=key: self.on_click(k))
             w.bind("<Button-3>", lambda e, k=key: self._popup(e, k))
+            w.bind("<Enter>", lambda e: hover(True))
+            w.bind("<Leave>", lambda e: hover(False))
         self.items[key] = (f, li, lt, photo)
         self.order.append(key)
         self.relayout()
@@ -171,10 +192,10 @@ class Gallery(ttk.Frame):
 
     def relayout(self):
         width = max(self.cv.winfo_width(), 100)
-        cell = int((THUMB + 28) * self.k)
+        cell = int((THUMB + 34) * self.k)
         cols = max(1, width // cell)
         for i, key in enumerate(self.order):
-            self.items[key][0].grid(row=i // cols, column=i % cols, padx=3, pady=3, sticky="n")
+            self.items[key][0].grid(row=i // cols, column=i % cols, padx=(0, 6), pady=(0, 6), sticky="n")
         self.cv.itemconfigure(self.win, width=width)
 
     def _popup(self, e, key):
@@ -233,41 +254,137 @@ class App:
 
     # ------------------------------------------------------------------ UI --
     def _style(self):
+        """Sade, düz bir tema: sıcak gri zemin, beyaz yüzeyler, ince çizgiler ve tek vurgu rengi
+        (karayolu yön levhalarının mavisi). Gölge, degrade ve simge yok."""
+        P = PALETTE
+        k = self.k
         st = ttk.Style()
-        if "vista" in st.theme_names():
-            st.theme_use("vista")
-        st.configure("Treeview", rowheight=int(24 * self.k))
-        st.configure("Big.TButton", padding=(10, 6))
+        st.theme_use("clam")
+        base, semi = ("Segoe UI", 10), ("Segoe UI", 10, "bold")
+        self.root.configure(bg=P["bg"])
+        for pat, val in (("*Toplevel.background", P["bg"]), ("*Label.background", P["bg"]), ("*Menu.font", base),
+                         ("*Menu.background", P["surface"]), ("*Menu.foreground", P["text"]),
+                         ("*Menu.activeBackground", P["sel"]), ("*Menu.activeForeground", P["text"]),
+                         ("*Menu.relief", "flat"), ("*Menu.borderWidth", 1),
+                         ("*TCombobox*Listbox.background", P["surface"]),
+                         ("*TCombobox*Listbox.selectBackground", P["sel"]),
+                         ("*TCombobox*Listbox.selectForeground", P["text"]),
+                         ("*TCombobox*Listbox.font", base)):
+            self.root.option_add(pat, val)
+
+        st.configure(".", background=P["bg"], foreground=P["text"], font=base, bordercolor=P["line"],
+                     lightcolor=P["bg"], darkcolor=P["bg"], troughcolor=P["line2"], focuscolor=P["accent"],
+                     selectbackground=P["sel"], selectforeground=P["text"], insertcolor=P["text"])
+        st.configure("TFrame", background=P["bg"])
+        st.configure("Surface.TFrame", background=P["surface"])
+        st.configure("Header.TFrame", background=P["surface"])
+        st.configure("Rule.TFrame", background=P["line"])
+        st.configure("TLabel", background=P["bg"], foreground=P["text"])
+        st.configure("Muted.TLabel", foreground=P["muted"])
+        st.configure("Header.TLabel", background=P["surface"], foreground=P["muted"])
+        st.configure("Brand.TLabel", background=P["surface"], foreground=P["text"], font=("Segoe UI", 11, "bold"))
         st.configure("Title.TLabel", font=("Segoe UI", 11, "bold"))
+        st.configure("Hint.TLabel", foreground=P["muted"], font=("Segoe UI", 9))
+        st.configure("Status.TLabel", foreground=P["muted"])
+
+        btn = dict(background=P["surface"], foreground=P["text"], bordercolor=P["line"], lightcolor=P["surface"],
+                   darkcolor=P["surface"], relief="solid", borderwidth=1, focusthickness=0, width=0,
+                   padding=(int(12 * k), int(5 * k)), font=base)
+        st.configure("TButton", **btn)
+        st.map("TButton",
+               background=[("disabled", P["bg"]), ("pressed", P["line2"]), ("active", P["hover"])],
+               foreground=[("disabled", P["faint"])],
+               bordercolor=[("disabled", P["line2"]), ("active", P["line_dark"])],
+               lightcolor=[("pressed", P["line2"]), ("active", P["hover"])],
+               darkcolor=[("pressed", P["line2"]), ("active", P["hover"])])
+        st.configure("Big.TButton", padding=(int(14 * k), int(6 * k)))
+        st.configure("Accent.TButton", background=P["accent"], foreground="#ffffff", bordercolor=P["accent"],
+                     lightcolor=P["accent"], darkcolor=P["accent"], font=semi, padding=(int(14 * k), int(6 * k)))
+        st.map("Accent.TButton",
+               background=[("disabled", P["bg"]), ("pressed", P["accent_dark"]), ("active", P["accent_dark"])],
+               foreground=[("disabled", P["faint"])],
+               bordercolor=[("disabled", P["line2"]), ("active", P["accent_dark"])],
+               lightcolor=[("disabled", P["bg"]), ("active", P["accent_dark"])],
+               darkcolor=[("disabled", P["bg"]), ("active", P["accent_dark"])])
+
+        st.configure("TCheckbutton", background=P["bg"], foreground=P["text"], indicatorbackground=P["surface"],
+                     indicatorforeground=P["accent"], indicatormargin=(0, 0, int(6 * k), 0), focusthickness=0,
+                     indicatorsize=int(13 * k), upperbordercolor=P["line_dark"], lowerbordercolor=P["line_dark"])
+        st.map("TCheckbutton", background=[("active", P["bg"])],
+               indicatorbackground=[("selected", P["accent"]), ("active", P["hover"])],
+               indicatorforeground=[("selected", "#ffffff")])
+        st.configure("TCombobox", fieldbackground=P["surface"], background=P["surface"], bordercolor=P["line"],
+                     lightcolor=P["surface"], darkcolor=P["surface"], arrowcolor=P["muted"],
+                     padding=(int(6 * k), int(3 * k)))
+        st.map("TCombobox", fieldbackground=[("readonly", P["surface"]), ("disabled", P["bg"])],
+               foreground=[("disabled", P["faint"])], bordercolor=[("focus", P["accent"]), ("active", P["line_dark"])],
+               selectbackground=[("readonly", P["surface"])], selectforeground=[("readonly", P["text"])])
+        st.configure("Horizontal.TScale", background=P["surface"], troughcolor=P["line2"], bordercolor=P["line"],
+                     lightcolor=P["surface"], darkcolor=P["surface"], sliderthickness=int(14 * k),
+                     gripcount=0, sliderlength=int(12 * k))
+        st.map("Horizontal.TScale", background=[("active", P["hover"])])
+        st.configure("Horizontal.TProgressbar", background=P["accent"], troughcolor=P["line2"],
+                     bordercolor=P["line2"], lightcolor=P["accent"], darkcolor=P["accent"], thickness=int(6 * k))
+        st.configure("TScrollbar", background=P["bg"], troughcolor=P["bg"], bordercolor=P["bg"],
+                     lightcolor=P["bg"], darkcolor=P["bg"], arrowcolor=P["muted"], gripcount=0)
+        st.map("TScrollbar", background=[("active", P["line2"])])
+        st.configure("TPanedwindow", background=P["bg"])
+        st.configure("Sash", sashthickness=int(6 * k), background=P["bg"], bordercolor=P["bg"],
+                     lightcolor=P["bg"], darkcolor=P["bg"], gripcount=0)
+
+        st.configure("TNotebook", background=P["bg"], bordercolor=P["line"], tabmargins=(0, 0, 0, 0),
+                     lightcolor=P["bg"], darkcolor=P["bg"])
+        st.configure("TNotebook.Tab", background=P["bg"], foreground=P["muted"], bordercolor=P["bg"],
+                     lightcolor=P["bg"], darkcolor=P["bg"], padding=(int(14 * k), int(7 * k)), font=base,
+                     focuscolor=P["bg"])
+        st.map("TNotebook.Tab",
+               background=[("selected", P["surface"]), ("active", P["hover"])],
+               foreground=[("selected", P["text"])],
+               bordercolor=[("selected", P["line"])],
+               lightcolor=[("selected", P["accent"])],
+               font=[("selected", semi)],
+               expand=[("selected", (0, 0, 0, 0))])
+
+        st.configure("Treeview", background=P["surface"], fieldbackground=P["surface"], foreground=P["text"],
+                     bordercolor=P["line"], lightcolor=P["surface"], darkcolor=P["surface"],
+                     rowheight=int(26 * k), font=base)
+        st.map("Treeview", background=[("selected", P["sel"])], foreground=[("selected", P["text"])])
+        st.configure("Treeview.Heading", background=P["bg"], foreground=P["muted"], font=("Segoe UI", 9, "bold"),
+                     bordercolor=P["line"], lightcolor=P["bg"], darkcolor=P["bg"], relief="flat",
+                     padding=(int(6 * k), int(4 * k)))
+        st.map("Treeview.Heading", background=[("active", P["hover"])])
 
     def _build(self):
-        bar = ttk.Frame(self.root, padding=(8, 8, 8, 4))
-        bar.pack(fill="x")
+        k = self.k
+        head = ttk.Frame(self.root, style="Header.TFrame", padding=(int(14 * k), int(10 * k), int(14 * k), int(10 * k)))
+        head.pack(fill="x")
+        ttk.Label(head, text=APP_NAME, style="Brand.TLabel").pack(side="left", padx=(0, int(18 * k)))
         self.btns = []
-        for text, cmd in (("📷  Fotoğraf aç", self.open_photos), ("📁  Klasör tara", self.open_folder),
-                          ("🎬  Video aç", self.open_video), ("🎥  Kamera", self.open_camera)):
-            b = ttk.Button(bar, text=text, command=cmd, style="Big.TButton")
-            b.pack(side="left", padx=(0, 6))
+        for text, cmd in (("Fotoğraf aç", self.open_photos), ("Klasör tara", self.open_folder),
+                          ("Video aç", self.open_video), ("Kamera", self.open_camera)):
+            b = ttk.Button(head, text=text, command=cmd, style="Big.TButton")
+            b.pack(side="left", padx=(0, int(6 * k)))
             self.btns.append(b)
-        self.stop_btn = ttk.Button(bar, text="■  Bitir ve kaydet", command=self.stop, style="Big.TButton",
+        self.stop_btn = ttk.Button(head, text="Bitir ve kaydet", command=self.stop, style="Accent.TButton",
                                    state="disabled")
-        self.stop_btn.pack(side="left", padx=(6, 0))
+        self.stop_btn.pack(side="right")
+        ttk.Frame(self.root, style="Rule.TFrame", height=1).pack(fill="x")
 
-        row = ttk.Frame(self.root, padding=(8, 0, 8, 2))
+        row = ttk.Frame(self.root, padding=(int(14 * k), int(8 * k), int(14 * k), int(2 * k)))
         row.pack(fill="x")
-        ttk.Label(row, text="Sınıflandırıcı:").pack(side="left")
+        ttk.Label(row, text="Sınıflandırıcı", style="Muted.TLabel").pack(side="left")
         self.clf_var = tk.StringVar()
-        self.clf_box = ttk.Combobox(row, textvariable=self.clf_var, state="readonly", width=38,
+        self.clf_box = ttk.Combobox(row, textvariable=self.clf_var, state="readonly", width=44,
                                     values=[CLASSIFIERS[k] for k in self.available_classifiers()])
-        self.clf_box.pack(side="left", padx=(4, 16))
+        self.clf_box.pack(side="left", padx=(int(8 * k), int(24 * k)))
         self.clf_box.bind("<<ComboboxSelected>>", self.on_classifier)
         self.det_var, self.min_var = tk.DoubleVar(value=0.25), tk.DoubleVar(value=0.30)
-        for key, label, var, lo in (("det", "Tespit eşiği:", self.det_var, 0.05),
-                                    ("min", "Gösterim eşiği:", self.min_var, 0.0)):
-            ttk.Label(row, text=label).pack(side="left")
-            ttk.Scale(row, from_=lo, to=0.9, variable=var, length=int(110 * self.k)).pack(side="left", padx=4)
+        for key, label, var, lo in (("det", "Tespit eşiği", self.det_var, 0.05),
+                                    ("min", "Gösterim eşiği", self.min_var, 0.0)):
+            ttk.Label(row, text=label, style="Muted.TLabel").pack(side="left")
+            ttk.Scale(row, from_=lo, to=0.9, variable=var, length=int(110 * k)).pack(side="left", padx=int(6 * k))
             lbl = ttk.Label(row, width=5)
-            lbl.pack(side="left", padx=(0, 12))
+            lbl.pack(side="left", padx=(0, int(18 * k)))
 
             def on_change(*_, key=key, var=var, lbl=lbl):
                 self.thr[key] = round(float(var.get()), 3)
@@ -275,37 +392,38 @@ class App:
             var.trace_add("write", on_change)
             on_change()
 
+        sb = ttk.Frame(self.root, padding=(int(14 * k), int(5 * k), int(14 * k), int(7 * k)))
+        sb.pack(fill="x", side="bottom")
+        ttk.Frame(self.root, style="Rule.TFrame", height=1).pack(fill="x", side="bottom")
+        self.status = ttk.Label(sb, text="Modeller yükleniyor…", style="Status.TLabel")
+        self.status.pack(side="left")
+        self.prog = ttk.Progressbar(sb, length=int(220 * k), mode="determinate")
+        self.prog.pack(side="right")
+        self.prog_lbl = ttk.Label(sb, text="", width=24, anchor="e", style="Status.TLabel")
+        self.prog_lbl.pack(side="right", padx=(0, int(8 * k)))
+
         self.nb = ttk.Notebook(self.root)
-        self.nb.pack(fill="both", expand=True, padx=8, pady=4)
+        self.nb.pack(fill="both", expand=True, padx=int(14 * k), pady=(int(8 * k), int(10 * k)))
         self._build_scan_tab()
         self._build_history_tab()
         self._build_system_tab()
 
-        sb = ttk.Frame(self.root, padding=(8, 2, 8, 6))
-        sb.pack(fill="x")
-        self.status = ttk.Label(sb, text="Modeller yükleniyor…")
-        self.status.pack(side="left")
-        self.prog = ttk.Progressbar(sb, length=260, mode="determinate")
-        self.prog.pack(side="right")
-        self.prog_lbl = ttk.Label(sb, text="", width=24, anchor="e")
-        self.prog_lbl.pack(side="right", padx=(0, 6))
-
     def _build_scan_tab(self):
-        tab = ttk.Frame(self.nb, padding=6)
-        self.nb.add(tab, text="  Tarama  ")
+        tab = ttk.Frame(self.nb, padding=(0, int(10 * self.k), 0, 0))
+        self.nb.add(tab, text="Tarama")
         pw = ttk.PanedWindow(tab, orient="horizontal")
         pw.pack(fill="both", expand=True)
 
         left = ttk.Frame(pw)
-        self.canvas = tk.Canvas(left, bg="#1e1e1e", highlightthickness=0)
+        self.canvas = tk.Canvas(left, bg=PALETTE["stage"], highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", self.on_canvas_resize)
         self.placeholder = True
         # Oynatıcı denetimleri (yalnızca video/kamera modunda görünür)
         self.player = ttk.Frame(left, padding=(0, 6, 0, 0))
-        self.back_btn = ttk.Button(self.player, text="⏪ 5 sn", width=8, command=lambda: self.jump(-5))
-        self.play_btn = ttk.Button(self.player, text="⏸ Duraklat", width=12, command=self.toggle_pause)
-        self.fwd_btn = ttk.Button(self.player, text="5 sn ⏩", width=8, command=lambda: self.jump(5))
+        self.back_btn = ttk.Button(self.player, text="− 5 sn", width=7, command=lambda: self.jump(-5))
+        self.play_btn = ttk.Button(self.player, text="Duraklat", width=10, command=self.toggle_pause)
+        self.fwd_btn = ttk.Button(self.player, text="+ 5 sn", width=7, command=lambda: self.jump(5))
         self.pos_var = tk.DoubleVar(value=0)
         self.timeline = ttk.Scale(self.player, from_=0, to=1, variable=self.pos_var)
         self.timeline.bind("<ButtonPress-1>", lambda e: setattr(self, "dragging", True))
@@ -341,8 +459,8 @@ class App:
         self.summary.pack(anchor="w", fill="x")
         cols = ("levha", "kategori", "adet", "zaman", "guven")
         self.det_tree = ttk.Treeview(side, columns=cols, show="headings", height=7)
-        for c, t, w, anc in (("levha", "Levha", 165, "w"), ("kategori", "Kategori", 105, "w"),
-                             ("adet", "Adet", 44, "e"), ("zaman", "İlk an", 60, "e"), ("guven", "Güven", 52, "e")):
+        for c, t, w, anc in (("levha", "Levha", 140, "w"), ("kategori", "Kategori", 95, "w"),
+                             ("adet", "Adet", 40, "e"), ("zaman", "İlk an", 52, "e"), ("guven", "Güven", 52, "e")):
             self.det_tree.heading(c, text=t, anchor=anc)
             self.det_tree.column(c, width=int(w * self.k), minwidth=int(w * self.k * 0.8), anchor=anc,
                                  stretch=c == "levha")
@@ -350,7 +468,7 @@ class App:
         hdr = ttk.Frame(side, padding=(0, 8, 0, 2))
         hdr.pack(fill="x")
         ttk.Label(hdr, text="Levha görüntüleri", style="Title.TLabel").pack(side="left")
-        ttk.Label(hdr, text="tıkla: o ana git · sağ tık: etiketle / yanlış tespit", foreground="#666666").pack(side="right")
+        ttk.Label(hdr, text="sağ tık: etiketle / yanlış tespit", style="Hint.TLabel").pack(side="right")
         self.gallery = Gallery(side, self.on_gallery_click, self.on_gallery_wrong, self.on_gallery_label, self.k)
         self.gallery.pack(fill="both", expand=True)
         row = ttk.Frame(side, padding=(0, 6, 0, 0))
@@ -360,11 +478,11 @@ class App:
         self.open_out_btn.pack(side="left")
         self.last_output = None
         pw.add(side, weight=2)
-        self.root.after(250, lambda: pw.sashpos(0, int(self.root.winfo_width() * 0.6)))
+        self.root.after(250, lambda: pw.sashpos(0, int(self.root.winfo_width() * 0.57)))
 
     def _build_history_tab(self):
-        tab = ttk.Frame(self.nb, padding=6)
-        self.nb.add(tab, text="  Geçmiş ve veriler  ")
+        tab = ttk.Frame(self.nb, padding=(0, int(10 * self.k), 0, 0))
+        self.nb.add(tab, text="Geçmiş ve veriler")
         top = ttk.Frame(tab)
         top.pack(fill="x", pady=(0, 6))
         for text, cmd in (("Ayrıntılar", self.show_details), ("Çıktıyı aç", self.open_selected_output),
@@ -387,16 +505,16 @@ class App:
         self.hist.bind("<Double-1>", lambda e: self.show_details())
 
     def _build_system_tab(self):
-        tab = ttk.Frame(self.nb, padding=6)
-        self.nb.add(tab, text="  Sistem kontrolü  ")
+        tab = ttk.Frame(self.nb, padding=(0, int(10 * self.k), 0, 0))
+        self.nb.add(tab, text="Sistem kontrolü")
         row = ttk.Frame(tab)
         row.pack(fill="x")
         ttk.Button(row, text="Yeniden kontrol et", command=lambda: self.job_q.put(("syscheck",))).pack(side="left")
         ttk.Button(row, text="Geri bildirimlerle modeli yeniden eğit…", command=self.start_retrain).pack(side="left", padx=8)
-        self.sys_text = tk.Text(tab, font=("Consolas", 10), wrap="word", relief="flat", bg="#fafafa")
+        self.sys_text = tk.Text(tab, font=("Consolas", 10), wrap="word", relief="flat", bg=PALETTE["surface"], fg=PALETTE["text"], padx=12, pady=10, highlightthickness=1, highlightbackground=PALETTE["line"], highlightcolor=PALETTE["line"])
         self.sys_text.pack(fill="both", expand=True, pady=(6, 0))
-        self.sys_text.tag_configure("ok", foreground="#008a17")
-        self.sys_text.tag_configure("bad", foreground="#c62828")
+        self.sys_text.tag_configure("ok", foreground=PALETTE["ok"])
+        self.sys_text.tag_configure("bad", foreground=PALETTE["bad"])
         self.sys_text.tag_configure("h", font=("Consolas", 10, "bold"))
         self.sys_text.insert("end", "Kontrol ediliyor…")
         self.sys_text.config(state="disabled")
@@ -425,7 +543,7 @@ class App:
             self.player.pack(fill="x", before=self.cap_lbl, side="bottom")
             for w in (self.back_btn, self.fwd_btn, self.timeline):
                 w.state(["!disabled"] if seekable else ["disabled"])
-            self.play_btn.config(text="⏸ Duraklat")
+            self.play_btn.config(text="Duraklat")
         else:
             self.player.pack_forget()
 
@@ -433,7 +551,7 @@ class App:
         self.canvas_size = (max(e.width, 50), max(e.height, 50))
         if self.placeholder:
             self.canvas.delete("all")
-            self.canvas.create_text(e.width // 2, e.height // 2, fill="#9c9c9c", justify="center",
+            self.canvas.create_text(e.width // 2, e.height // 2, fill="#8a8780", justify="center",
                                     font=("Segoe UI", 13),
                                     text="Taramaya başlamak için yukarıdan\nFotoğraf aç, Klasör tara, Video aç "
                                          "veya Kamera'yı seçin.\n\nTüm sonuçlar 'Geçmiş ve veriler' sekmesine kaydedilir.")
@@ -468,7 +586,7 @@ class App:
     # ----------------------------------------------------------- oynatıcı --
     def toggle_pause(self):
         self.ctrl["paused"] = not self.ctrl["paused"]
-        self.play_btn.config(text="▶ Devam" if self.ctrl["paused"] else "⏸ Duraklat")
+        self.play_btn.config(text="Devam et" if self.ctrl["paused"] else "Duraklat")
 
     def jump(self, sec):
         s = self.session
@@ -490,7 +608,7 @@ class App:
             return
         if s["kind"] == "video" and self.busy:
             self.ctrl["paused"] = True
-            self.play_btn.config(text="▶ Devam")
+            self.play_btn.config(text="Devam et")
             self.ctrl["seek"] = tr.best_frame
         else:
             self.show_crop_window(tr)
@@ -751,7 +869,7 @@ class App:
 
     def ui_paused(self, paused):
         self.ctrl["paused"] = paused
-        self.play_btn.config(text="▶ Devam" if paused else "⏸ Duraklat")
+        self.play_btn.config(text="Devam et" if paused else "Duraklat")
 
     def ui_gallery(self, key, rgb, title, sub):
         self.gallery.upsert(key, rgb, title, sub)
@@ -853,7 +971,7 @@ class App:
         win.geometry(f"{int(760 * self.k)}x{int(420 * self.k)}")
         self.rt_step = ttk.Label(win, text="Başlıyor…", padding=8, font=("Segoe UI", 10, "bold"))
         self.rt_step.pack(anchor="w")
-        self.rt_text = tk.Text(win, font=("Consolas", 9), relief="flat", bg="#f4f4f4")
+        self.rt_text = tk.Text(win, font=("Consolas", 9), relief="flat", bg=PALETTE["surface"], padx=10, pady=8)
         self.rt_text.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.rt_win = win
         threading.Thread(target=self.retrain_worker, daemon=True).start()

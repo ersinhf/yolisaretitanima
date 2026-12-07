@@ -122,7 +122,7 @@ class Gallery(ttk.Frame):
         self.on_click, self.on_wrong, self.on_label = on_click, on_wrong, on_label
         P = PALETTE
         self.cv = tk.Canvas(self, highlightthickness=0, bg=P["bg"], height=int(230 * k))
-        sb = ttk.Scrollbar(self, orient="vertical", command=self.cv.yview)
+        sb = ttk.Scrollbar(self, orient="vertical", command=self._scrollbar)
         self.inner = tk.Frame(self.cv, bg=P["bg"])
         self.inner.bind("<Configure>", lambda e: self.cv.configure(scrollregion=self.cv.bbox("all")))
         self.win = self.cv.create_window((0, 0), window=self.inner, anchor="nw")
@@ -135,12 +135,25 @@ class Gallery(ttk.Frame):
         self.order = []
         self.menu = tk.Menu(self, tearoff=0)
         self.k = k
+        self._fit_pending = False
+        # Otomatik kaydırma: yeni levha eklenince galeri en alta iner. Kullanıcı eski bir levhaya
+        # bakmak için yukarı kaydırırsa durur, en alta geri dönünce yeniden başlar.
+        self.follow = True
+        self._to_end = False
+
+    def _at_end(self):
+        return self.cv.yview()[1] >= 0.999
+
+    def _scrollbar(self, *args):
+        self.cv.yview(*args)
+        self.follow = self._at_end()
 
     def _wheel(self, e):
         w = e.widget
         while w is not None:
             if w is self.cv:
                 self.cv.yview_scroll(int(-e.delta / 120), "units")
+                self.follow = self._at_end()
                 return
             w = getattr(w, "master", None)
 
@@ -149,6 +162,8 @@ class Gallery(ttk.Frame):
             f.destroy()
         self.items.clear()
         self.order.clear()
+        self.follow = True
+        self.cv.yview_moveto(0.0)
         self.relayout()
 
     def upsert(self, key, rgb, title, sub):
@@ -182,6 +197,7 @@ class Gallery(ttk.Frame):
             w.bind("<Leave>", lambda e: hover(False))
         self.items[key] = (f, li, lt, photo)
         self.order.append(key)
+        self._to_end = self._to_end or self.follow
         self.relayout()
 
     def remove(self, key):
@@ -199,7 +215,27 @@ class Gallery(ttk.Frame):
             self.inner.grid_columnconfigure(c, weight=1 if c < cols else 0, uniform="kart" if c < cols else "")
         for i, key in enumerate(self.order):
             self.items[key][0].grid(row=i // cols, column=i % cols, padx=(0, 6), pady=(0, 6), sticky="nsew")
+        if not self.order:                   # Tk, son kart da gidince çerçeveyi küçültmüyor
+            self.inner.configure(height=1)
         self.cv.itemconfigure(self.win, width=width)
+        if not self._fit_pending:            # boyutlar ancak bekleyen düzen işlerinden sonra kesinleşir
+            self._fit_pending = True
+            self.after_idle(self._fit_view)
+
+    def _fit_view(self):
+        """Kaydırma alanını içeriğe göre yeniden kurar. Galeri aşağı kaydırılmışken kartlar
+        kaldırılınca (ör. 'Tanınmayan levhaları da göster' kapatılınca) görünüm boş alanda
+        kalıyor, kalan kartlar ekran dışında kalıp tümü yok olmuş gibi görünüyordu."""
+        self._fit_pending = False
+        self.inner.update_idletasks()        # aynı anda gelen kartların yerleşimi bitsin
+        h = max(self.inner.winfo_reqheight(), 1)
+        self.cv.configure(scrollregion=(0, 0, max(self.cv.winfo_width(), 100), h))
+        view = self.cv.winfo_height()
+        if self._to_end:                     # yeni kart eklendi ve kullanıcı yukarıda gezinmiyor
+            self._to_end = False
+            self.cv.yview_moveto(1.0)
+        elif self.cv.canvasy(0) + view > h:
+            self.cv.yview_moveto(max(0.0, (h - view) / h))
 
     def _popup(self, e, key):
         self.menu.delete(0, "end")
@@ -405,10 +441,6 @@ class App:
         ttk.Frame(self.root, style="Rule.TFrame", height=1).pack(fill="x", side="bottom")
         self.status = ttk.Label(sb, text="Modeller yükleniyor…", style="Status.TLabel")
         self.status.pack(side="left")
-        self.prog = ttk.Progressbar(sb, length=int(220 * k), mode="determinate")
-        self.prog.pack(side="right")
-        self.prog_lbl = ttk.Label(sb, text="", width=24, anchor="e", style="Status.TLabel")
-        self.prog_lbl.pack(side="right", padx=(0, int(8 * k)))
 
         self.nb = ttk.Notebook(self.root)
         self.nb.pack(fill="both", expand=True, padx=int(14 * k), pady=(int(8 * k), int(10 * k)))
@@ -835,7 +867,7 @@ class App:
         self.root.after(150, self.root.destroy)
 
     # ---------------------------------------------------- arayüz kuyruğu --
-    COALESCE = {"frame", "position", "counts", "progress"}   # yalnızca en sonuncusu önemli
+    COALESCE = {"frame", "position", "counts"}   # yalnızca en sonuncusu önemli
 
     def poll(self):
         """İşçiden gelen mesajları işler. Bir mesajda hata olsa bile döngü durmaz (aksi halde
@@ -903,19 +935,6 @@ class App:
     def ui_status(self, text):
         self.status.config(text=text)
 
-    def ui_progress(self, val, maxv, label=None):
-        self.prog.config(mode="determinate", maximum=max(maxv, 1), value=val)
-        self.prog_lbl.config(text=label if label is not None else f"%{100 * val / max(maxv, 1):.0f}")
-
-    def ui_spin(self, on):
-        self.prog_lbl.config(text="yükleniyor…" if on else "")
-        if on:
-            self.prog.config(mode="indeterminate")
-            self.prog.start(12)
-        else:
-            self.prog.stop()
-            self.prog.config(mode="determinate", value=0)
-
     def ui_output(self, output):
         self.last_output = output
         self.open_out_btn.config(state="normal" if output else "disabled")
@@ -951,8 +970,10 @@ class App:
     RETRAIN_MODEL = "resnet18_ret_tr"
     RETRAIN_STEPS = [
         ("'Levha değil' ve 'Tanınmayan' verisi hazırlanıyor", ["src/build_reject_data.py", "--tr"]),
-        ("Türk levhası verisi hazırlanıyor", ["src/build_turkish_data.py"]),
-        ("Model eğitiliyor (15 epoch)", ["src/train_classifier.py", "--model", "resnet18", "--tr"]),
+        # --dis: MTSD ve DFG kesitleri (data/mtsd/kesitler, data/dfg/kesitler) varsa onlar da eklenir
+        ("Türk levhası verisi hazırlanıyor", ["src/build_turkish_data.py", "--dis"]),
+        ("Model eğitiliyor (15 epoch)", ["src/train_classifier.py", "--model", "resnet18", "--tr", "--tr-cache", "tr_dis"]),
+        ("Açık küme prototipleri hesaplanıyor", ["src/build_prototypes.py", "resnet18_ret_tr", "tr_dis"]),
     ]
 
     @staticmethod
@@ -993,10 +1014,12 @@ class App:
         import shutil
         import subprocess
         model = ROOT / "models" / f"{self.RETRAIN_MODEL}.pt"
+        files = [model, ROOT / "models" / f"{self.RETRAIN_MODEL}_prototip.npz"]   # model ve prototipleri birlikte
         backup = ROOT / "models" / "yedek" / datetime.now().strftime("%Y%m%d_%H%M%S")
         backup.mkdir(parents=True, exist_ok=True)
-        if model.exists():
-            shutil.copy2(model, backup / model.name)
+        for f in files:
+            if f.exists():
+                shutil.copy2(f, backup / f.name)
         py = Path(sys.executable).with_name("python.exe")
         py = py if py.exists() else Path(sys.executable)
         ok = True
@@ -1013,7 +1036,9 @@ class App:
                 ok = False
                 break
         if not ok and (backup / model.name).exists():
-            shutil.copy2(backup / model.name, model)
+            for f in files:
+                if (backup / f.name).exists():
+                    shutil.copy2(backup / f.name, f)
             self.post("rt_log", "Eğitim başarısız oldu; önceki model geri yüklendi.")
         self.post("rt_done", ok, str(backup))
 
@@ -1153,8 +1178,6 @@ class App:
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc()
                 self.post("error", f"{type(e).__name__}: {e}")
-            finally:
-                self.post("spin", False)
 
     def job_load(self, key):
         if key is None:
@@ -1168,7 +1191,6 @@ class App:
             self.job_syscheck()
             return
         self.post("status", f"Modeller yükleniyor ({CLASSIFIERS[key]})…")
-        self.post("spin", True)
         t = time.time()
         from pipeline import TrafficSignRecognizer
         self.rec = TrafficSignRecognizer(classifier=key)
@@ -1229,7 +1251,6 @@ class App:
             if self.stop_evt.is_set():
                 break
             self.post("status", f"Taranıyor {i + 1}/{n}: {Path(p).name}")
-            self.post("progress", i, n)
             img = imread(p)
             if img is None:
                 continue
@@ -1255,7 +1276,6 @@ class App:
             self.sync_gallery(s, sent)
             self.post("output", out_path)
         total = sum(1 for tr in s["tracks"].values() if visible(tr))
-        self.post("progress", n, n)
         self.post("status", f"Bitti · {n} görüntü, {total} levha · sonuçlar Geçmiş sekmesinde")
         self.post("done")
 
@@ -1287,13 +1307,11 @@ class App:
     def job_camera(self, index):
         import cv2
         self.post("status", "Kamera açılıyor…")
-        self.post("spin", True)
         cap = cv2.VideoCapture(index, cv2.CAP_DSHOW)
         if not cap.isOpened():
             self.post("error", "Kamera açılamadı. Bağlı bir kamera olduğundan ve başka bir "
                                "uygulamanın kullanmadığından emin olun.")
             return
-        self.post("spin", False)
         self.post("player", True, False)
         self._stream(cap, "kamera", f"Kamera {index}", 20.0, 0)
 
@@ -1431,8 +1449,6 @@ class App:
                 rows, n_signs = self.count_rows(s)        # sayım işçide: sözlük burada değişiyor
                 self.post("counts", rows, n_signs)
                 self.sync_gallery(s, sent)
-                if total:
-                    self.post("progress", k, total, f"video %{100 * k / total:.0f} işlendi")
             was_single, single = single, False
             # Gerçek hız: işleme videodan hızlıysa videonun kendi hızında bekle
             if kind == "video" and self.ctrl.get("realtime", True) and not was_single:

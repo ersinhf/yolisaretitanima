@@ -81,6 +81,26 @@ python src/build_turkish_data.py
 python src/train_classifier.py --model resnet18 --tr
 ```
 
+**Gerçek fotoğrafı az olan levhalar (MTSD ve DFG):** 166 sınıfın 119'unda hiç gerçek Türk fotoğrafı
+yoktu. Bu sınıflar için Türk levhasıyla aynı görünen yabancı levhalar eklendi. Eşleştirme
+`src/external_mapping.py` dosyasında; her sınıf Türk çizimi ve gerçek Türk fotoğraflarıyla tek tek
+karşılaştırıldı. Farklı görünen sürümler alınmadı: tek tümsekli kasis, kırmızı haçlı ilk yardım,
+mavi otoyol levhası gibi. MTSD'nin yalnızca gerekli görüntüleri, zip'in tamamı indirilmeden çekilir:
+
+```powershell
+python src/dfg_crops.py                       # data/dfg/: etiket/ ve indir/JPEGImages.tar.bz2
+$env:MTSD_URLS = "train0=<bağlantı>`ntrain1=<bağlantı>`ntrain2=<bağlantı>`nval=<bağlantı>"
+python src/mtsd_fetch.py --cap 150            # sınıf başına en fazla 150 levha
+python src/mtsd_crops.py
+python src/build_turkish_data.py --dis        # önbellek: data/cache/tr_dis_*
+python src/train_classifier.py --model resnet18 --tr --tr-cache tr_dis
+python src/build_prototypes.py resnet18_ret_tr tr_dis
+```
+
+Daha önce hiç gerçek fotoğrafı olmayan sınıflarda, eğitimde kullanılmamış MTSD görüntüleri üzerinde
+doğruluk %55'ten %93'e çıktı. Bu görüntüler eğitimdeki MTSD verisiyle aynı kaynaktan geldiği için
+oran biraz iyimser. İstanbul videosunda görünen yanlış tespit sayısı 6'dan 3'e indi.
+
 **Komut satırından tanıma:**
 
 ```powershell
@@ -105,6 +125,11 @@ outputs/    rapordaki grafikler ve sonuç dosyaları
 - **GTSDB**: German Traffic Sign Detection Benchmark. Houben ve diğerleri, IJCNN 2013.
 - **Roboflow** "Trafik işaretleri veriseti" ve **ETÜ** Trafik Levhaları Veri Kümesi (Türk levhaları).
 - Türk levhası çizimleri: Wikimedia Commons (CC BY-SA 4.0).
+- **DFG Traffic Sign Dataset** (Slovenya): Tabernik ve Skočaj, IEEE T-ITS 2019. CC BY-NC-SA 4.0.
+- **Mapillary Traffic Sign Dataset** (MTSD): Ertler ve diğerleri, ECCV 2020. Araştırma sürümü, ticari olmayan kullanım.
+
+Bu iki veri seti ticari kullanıma izin vermediği için, onlarla eğitilen sınıflandırıcı modeli
+(`resnet18_ret_tr`) yalnızca eğitim ve araştırma amaçlı kullanılabilir.
 
 ## Ekran görüntüleri
 

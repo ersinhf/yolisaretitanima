@@ -12,10 +12,12 @@ Python ortamı, Windows'un uzun yol sınırına takılmamak için kısa bir yold
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
@@ -30,6 +32,64 @@ PACKAGES = [  # (import adı, pip adı)
 ]
 TORCH_CUDA = "https://download.pytorch.org/whl/cu128"
 TORCH_CPU = "https://download.pytorch.org/whl/cpu"
+PROGRESS_RE = re.compile(r"^Progress (\d+) of (\d+)$")     # pip --progress-bar raw çıktısı
+
+
+def fmt_bytes(n):
+    return (f"{n / 1e9:.2f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB").replace(".", ",")
+
+
+def fmt_eta(sec):
+    if sec < 60:
+        return f"{int(sec)} sn"
+    return f"{int(sec // 60)} dk {int(sec % 60):02d} sn" if sec < 3600 else f"{int(sec // 3600)} sa {int(sec % 3600 // 60)} dk"
+
+
+class StepProgress:
+    """Bir kurulum adımının ilerlemesi: pip'in 'Progress <indirilen> of <toplam>' satırlarından.
+
+    pip her dosyayı ayrı indirir; toplam indirme boyutu önceden bilinmediği için adımın beklenen
+    boyutu (tahmin) kullanılır, gerçek toplam bunu aşarsa tahmin büyütülür. İndirme bitince
+    ("Installing collected packages") adım %90'dan devam eder: kurulum da birkaç dakika sürebilir."""
+
+    def __init__(self, expected_bytes):
+        self.expected = expected_bytes
+        self.done = 0               # biten dosyaların toplamı
+        self.cur = self.cur_total = 0
+        self.installing = False
+        self.t0 = time.time()
+
+    def feed(self, line):
+        m = PROGRESS_RE.match(line)
+        if m:
+            cur, total = int(m.group(1)), int(m.group(2))
+            if cur < self.cur or total != self.cur_total:      # yeni dosya başladı
+                self.done += self.cur_total if self.cur >= self.cur_total else self.cur
+                self.cur_total = total
+            self.cur = cur
+            return True
+        if line.startswith("Installing collected packages"):
+            self.installing = True
+        return False
+
+    def fraction(self):
+        if self.installing:
+            return 0.9
+        got = self.done + self.cur
+        self.expected = max(self.expected, got * 1.05)
+        return min(0.88, 0.88 * got / self.expected)
+
+    def detail(self, name):
+        if self.installing:
+            return f"{name}: paketler kuruluyor (birkaç dakika sürebilir)…"
+        got = self.done + self.cur
+        if got == 0:
+            return f"{name}: indirme hazırlanıyor…"
+        rate = got / max(time.time() - self.t0, 1e-6)
+        left = max(self.expected - got, 0)
+        speed = f"{rate / 1e6:.1f}".replace(".", ",")
+        return (f"{name}: {fmt_bytes(got)} / ~{fmt_bytes(self.expected)} · {speed} MB/sn"
+                + (f" · ~{fmt_eta(left / rate)} kaldı" if rate > 0 and left > rate else ""))
 
 
 def project_root():
@@ -114,7 +174,7 @@ class Launcher:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title(APP)
-        self.root.geometry("640x420")
+        self.root.geometry("680x460")
         self.root.resizable(False, False)
         ico = Path(sys._MEIPASS) / "simge.ico" if getattr(sys, "frozen", False) else Path(__file__).parent / "simge.ico"
         if ico.exists():
@@ -128,10 +188,16 @@ class Launcher:
         ttk.Label(frm, text=APP, font=("Segoe UI", 16, "bold")).pack(anchor="w")
         self.msg = ttk.Label(frm, text="Sistem kontrol ediliyor…", font=("Segoe UI", 10), wraplength=600)
         self.msg.pack(anchor="w", pady=(4, 8))
-        self.bar = ttk.Progressbar(frm, mode="indeterminate")
+        self.bar = ttk.Progressbar(frm, mode="indeterminate", maximum=100)
         self.bar.pack(fill="x")
         self.bar.start(12)
-        self.log = tk.Text(frm, height=14, font=("Consolas", 9), relief="flat", bg="#f4f4f4")
+        row = ttk.Frame(frm)
+        row.pack(fill="x", pady=(4, 0))
+        self.detail = ttk.Label(row, text="", font=("Segoe UI", 9), foreground="#555")
+        self.detail.pack(side="left")
+        self.pct = ttk.Label(row, text="", font=("Segoe UI", 9, "bold"))
+        self.pct.pack(side="right")
+        self.log = tk.Text(frm, height=12, font=("Consolas", 9), relief="flat", bg="#f4f4f4")
         self.log.pack(fill="both", expand=True, pady=(10, 0))
         self.log.tag_configure("ok", foreground="#008a17")
         self.log.tag_configure("bad", foreground="#c62828")
@@ -151,6 +217,13 @@ class Launcher:
                     self.log.see("end")
                 elif kind == "msg":
                     self.msg.config(text=a[0])
+                elif kind == "prog":                      # (yüzde, ayrıntı)
+                    if str(self.bar["mode"]) != "determinate":
+                        self.bar.stop()
+                        self.bar.config(mode="determinate")
+                    self.bar["value"] = a[0]
+                    self.pct.config(text=f"%{a[0]:.0f}")
+                    self.detail.config(text=a[1])
                 elif kind == "ask":
                     a[1].append(messagebox.askyesno(APP, a[0], parent=self.root))
                     a[2].set()
@@ -233,34 +306,57 @@ class Launcher:
                             "https://www.python.org/downloads/"))
                 return
             self.q.put(("msg", "Python ortamı oluşturuluyor…"))
+            self.q.put(("prog", 0, "Sanal ortam oluşturuluyor…"))
             self.say(f"Sanal ortam oluşturuluyor: {venv}  (taban: {base})")
             venv.parent.mkdir(parents=True, exist_ok=True)
             if not self.sh([base, "-m", "venv", str(venv)]):
                 return
         py = str(venv_python(venv))
+        raw = ["--progress-bar", "raw"]        # pip 24.1+ (1. adımda güncelleniyor): satır satır ilerleme
+        # (etiket, komut, toplam çubuktaki payı %, beklenen indirme boyutu)
         steps = [
-            ("pip güncelleniyor", [py, "-m", "pip", "install", "--upgrade", "pip"]),
+            ("pip güncelleniyor", [py, "-m", "pip", "install", "--upgrade", "pip"], 3, 2e6),
             ("PyTorch kuruluyor (en uzun adım)", [py, "-m", "pip", "install", "torch", "torchvision",
-                                                  "--index-url", TORCH_CUDA if gpu else TORCH_CPU]),
-            ("Diğer paketler kuruluyor", [py, "-m", "pip", "install", "-r", str(root / "requirements.txt")]),
+                                                  "--index-url", TORCH_CUDA if gpu else TORCH_CPU, *raw],
+             72 if gpu else 55, 3.3e9 if gpu else 3.5e8),
+            ("Diğer paketler kuruluyor", [py, "-m", "pip", "install", "-r", str(root / "requirements.txt"), *raw],
+             25 if gpu else 42, 2.5e8),
         ]
-        for i, (label, cmd) in enumerate(steps, 1):
+        base_pct = 0.0
+        for i, (label, cmd, weight, expected) in enumerate(steps, 1):
             self.q.put(("msg", f"Adım {i}/{len(steps)}: {label}…"))
             self.say(f"--- {label}")
-            if not self.sh(cmd):
+            sp = StepProgress(expected)
+            name = label.split(" (")[0].replace(" kuruluyor", "").replace(" güncelleniyor", "")
+            last = [0.0]
+
+            def on_line(line, sp=sp, base=base_pct, weight=weight, name=name):
+                handled = sp.feed(line)
+                now = time.time()
+                if now - last[0] > 0.25 or not handled:     # arayüzü saniyede en fazla 4 kez güncelle
+                    last[0] = now
+                    self.q.put(("prog", base + weight * sp.fraction(), sp.detail(name)))
+                return handled
+            self.q.put(("prog", base_pct, sp.detail(name)))
+            if not self.sh(cmd, on_line):
                 return
+            base_pct += weight
+            self.q.put(("prog", base_pct, f"{name}: tamam"))
         info = check_env(venv_python(venv))
         if not info or any(not info.get(m) for m, _ in PACKAGES):
             self.q.put(("error", "Kurulum tamamlandı ama bazı paketler yüklenemedi. Ayrıntılar pencerede.", None))
             return
         self.say("✔ Kurulum tamamlandı", "ok")
+        self.q.put(("prog", 100, "Kurulum tamamlandı"))
         self.launch(root, venv)
 
-    def sh(self, cmd):
+    def sh(self, cmd, on_line=None):
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
         for line in p.stdout:
             line = line.rstrip()
+            if on_line and on_line(line.strip()):          # ilerleme satırı: günlüğe yazılmaz
+                continue
             if line and not line.startswith("  ━"):
                 self.say(line[:160])
         if p.wait() != 0:

@@ -205,7 +205,30 @@ def user_labels():
     return out
 
 
+def external_crops(split, cap=None):
+    """MTSD (src/mtsd_crops.py) ve DFG (src/dfg_crops.py) kesitleri: data/{mtsd,dfg}/kesitler/<bölüm>/<sınıf>/.
+    cap: kaynak başına sınıf başına en fazla bu kadar örnek (bol sınıflar baskın olmasın)."""
+    out = []
+    for src in ("mtsd", "dfg"):
+        d = DATA / src / "kesitler" / split
+        for cls_dir in sorted(d.iterdir()) if d.exists() else []:
+            files = sorted(cls_dir.glob("*.png"))
+            if cap and len(files) > cap:
+                files = [files[i] for i in sorted(rng.choice(len(files), cap, replace=False))]
+            for f in files:
+                img = cv2.imread(str(f))
+                if img is not None:
+                    out.append((int(cls_dir.name), cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
+    return out
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dis", action="store_true",
+                    help="MTSD ve DFG kesitlerini de ekle; önbellek tr_dis_* adıyla yazılır (eski tr_* korunur)")
+    ap.add_argument("--dis-cap", type=int, default=300, help="kaynak ve sınıf başına en fazla örnek")
+    args = ap.parse_args()
     rf_tr, rf_va, rf_te = roboflow_crops("train"), roboflow_crops("valid"), roboflow_crops("test")
     syn_tr, syn_va = synthetic()
     vid = video_subtyped()
@@ -220,6 +243,13 @@ def main():
     print(f"Sarı ışık: gerçek {len(yel_real)} (x6), kırmızıdan üretilen {len(yel_syn)}")
     train = rf_tr + syn_tr + vid * 4 + usr * 4 + etu_tr * 2 + yel_real * 5 + yel_syn
     val = rf_va + syn_va + etu_va
+    dis_tr, dis_va = [], []
+    if args.dis:
+        dis_tr, dis_va = external_crops("train", args.dis_cap), external_crops("val", args.dis_cap // 4)
+        print(f"Dış veri (MTSD + DFG): eğitim {len(dis_tr)}, doğrulama {len(dis_va)}")
+        train += dis_tr
+        val += dis_va
+    tag = "tr_dis" if args.dis else "tr"
     cnt = Counter(c for c, _ in train)
     print("Eğitimde sınıf başına örnek (Türkiye ek sınıfları ve diğerleri):")
     for c in sorted(cnt):
@@ -230,12 +260,13 @@ def main():
             for split, items in (("train", train), ("val", val), ("rftest", rf_te), ("etutest", etu_te)):
                 arr[f"X_{split}"] = np.stack([prepare_crop(img, size, clahe) for _, img in items]).astype(np.uint8)
                 arr[f"y_{split}"] = np.array([c for c, _ in items], dtype=np.int64)
-            np.savez(DATA / "cache" / f"tr_{size}{'_clahe' if clahe else ''}.npz", **arr)
+            np.savez(DATA / "cache" / f"{tag}_{size}{'_clahe' if clahe else ''}.npz", **arr)
     meta = {"roboflow": {"egitim": len(rf_tr), "dogrulama": len(rf_va), "test": len(rf_te)},
             "sentetik": {"egitim": len(syn_tr), "dogrulama": len(syn_va)}, "video_ilk_yari": len(vid),
             "etu": {"egitim": len(etu_tr), "dogrulama": len(etu_va), "test": len(etu_te)},
+            "dis_veri": {"egitim": len(dis_tr), "dogrulama": len(dis_va)},
             "sinif_basina_egitim": {CLASS_NAMES[c]: n for c, n in sorted(cnt.items())}}
-    (DATA / "cache" / "tr_meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
+    (DATA / "cache" / f"{tag}_meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
     print("Hazır.")
 
 

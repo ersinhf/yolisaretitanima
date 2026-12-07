@@ -58,7 +58,9 @@ def load_data(name, split):
         rj = np.load(ROOT / "data" / "cache" / f"reject{'_tr' if '_tr' in name else ''}_{sfx}.npz")
         parts_X.append(rj[f"X_{key}"]); parts_y.append(rj[f"y_{key}"])
     if "_tr" in name:
-        tr = np.load(ROOT / "data" / "cache" / f"tr_{sfx}.npz")
+        # MTSD/DFG eklenmiş modeller tr_dis önbelleğini kullanır; ad bunu söylemiyorsa 2. argümanla verilir
+        tag = sys.argv[2] if len(sys.argv) > 2 else "tr_dis" if any(s in name for s in ("_dfg", "_dis")) else "tr"
+        tr = np.load(ROOT / "data" / "cache" / f"{tag}_{sfx}.npz")
         parts_X.append(tr[f"X_{key}"]); parts_y.append(tr[f"y_{key}"])
     return np.concatenate(parts_X), np.concatenate(parts_y)
 

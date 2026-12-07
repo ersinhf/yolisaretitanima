@@ -180,6 +180,10 @@ def main():
     ap.add_argument("--bs", type=int, default=128)
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--tr-cache", default="tr",
+                    help="Türkiye verisi önbelleği: tr (varsayılan) veya tr_dis (MTSD + DFG eklenmiş)")
+    ap.add_argument("--suffix", default="",
+                    help="model adına eklenecek son ek; yeni deneyler kullanılan modelin üzerine yazmasın")
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
@@ -192,6 +196,7 @@ def main():
     name = f"{args.model}{'_clahe' if args.clahe else ''}{'_noaug' if args.no_aug else ''}{'_ret' if args.reject else ''}{'_tr' if args.tr else ''}"
     if args.seed != 42:   # tekrar deneyleri ana modelin üzerine yazmasın
         name += f"_s{args.seed}"
+    name += args.suffix
     out_dir = ROOT / "outputs" / "classification" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     (ROOT / "models").mkdir(exist_ok=True)
@@ -206,7 +211,7 @@ def main():
         data["val"] = (np.concatenate([data["val"][0], rj["X_val"]]), np.concatenate([data["val"][1], rj["y_val"]]))
         rej_val = (rj["X_val"], rj["y_val"])
     if args.tr:
-        tr = np.load(ROOT / "data" / "cache" / f"tr_{sfx}.npz")
+        tr = np.load(ROOT / "data" / "cache" / f"{args.tr_cache}_{sfx}.npz")
         data["train"] = (np.concatenate([data["train"][0], tr["X_train"]]), np.concatenate([data["train"][1], tr["y_train"]]))
         data["val"] = (np.concatenate([data["val"][0], tr["X_val"]]), np.concatenate([data["val"][1], tr["y_val"]]))
         rf_test = (tr["X_rftest"], tr["y_rftest"])

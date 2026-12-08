@@ -5,13 +5,14 @@ YOLO + ByteTrack her tespite bir iz numarası verir. Bu modül her iz için:
   - en az `min_frames` karede görülmeyen izleri saymaz (tek karelik yanlış tespitler elenir)
   - "Levha değil" oyu kazanan izleri saymaz ve göstermez
   - her iz için en net kesiti saklar (galerideki ekran görüntüsü)
-  - ekranda bir kez gösterilen izi, tespit kaçsa da ekrandan çıkana kadar tutar (hold)
+  - ekranda bir kez gösterilen izi, tespit kaçsa da görüntü o noktada durdukça tutar (hold)
 
 Videoda ileri/geri atlandığında ByteTrack sıfırlanır ve iz numaraları yeniden başlar; bu yüzden
 izler (bölüm_no, iz_no) çiftiyle tutulur.
 """
 from dataclasses import dataclass, field
 
+import cv2
 import numpy as np
 
 from classes import CATEGORIES, CLASS_NAMES, NUM_CLASSES, REJECT_CLASS, UNKNOWN_CLASS
@@ -61,6 +62,10 @@ class Track:
     override: int = None                           # kullanıcının elle verdiği sınıf (oylamanın önüne geçer)
     shown_det: object = None                       # ekranda son çizilen kutu (Detection); None: hiç gösterilmedi
     shown_k: int = -1                              # son çizildiği kare
+    tmpl: np.ndarray = None                        # son gerçek tespitin kesiti (tutma sırasında aranır)
+    hold_box: tuple = None                         # tutulurken bulunan son kutu
+    hold_t: float = 0.0
+    hold_dead: bool = False                        # eşleşme koptu: yeni gerçek tespite kadar tutulmaz
 
     @property
     def cls(self):
@@ -113,6 +118,9 @@ class SignTracker:
         self.index = {}          # kare -> [(iz anahtarı, kutu)]
         self.checked = set()     # tekrar ziyaret kontrolü bitmiş (eşleşmeyen) anahtarlar
         self.merged = 0
+        self._thumb = self._frame = None
+        self._frame_k = -1
+        self.cut_k = -1          # son sahne kesmesinin karesi
 
     def new_segment(self):
         """Videoda atlama yapıldı: iz numaraları yeniden başlar."""
@@ -130,70 +138,115 @@ class SignTracker:
         tr = self.tracks.get(self.key_of(d))
         return tr is not None and tr.shown_det is not None
 
-    # Gösterilmiş iz, tespit gelmeyen karelerde son hızıyla ilerletilip çizilir ve kutu ekranın kenarına
-    # değince (ışık/levha ekrandan çıkıyor) bırakılır. HOLD_MAX: tespit gelmeden en çok kaç saniye
-    # tutulacağı; None = süre sınırı yok, yalnızca ekrandan çıkınca (ya da videoda atlanınca) bırakılır.
-    HOLD_MAX = None
-    HOLD_EDGE = 4           # piksel: son görülen kutu kenara bu kadar yakınsa ekrandan çıkıyor demektir
+    # Gösterilmiş iz, tespit gelmeyen karelerde tutulur, ama yalnızca o noktada hâlâ aynı görüntü
+    # varsa: son gerçek tespitin kesiti, beklenen konumun çevresinde aranır (şablon eşleme). Eşleşme
+    # zayıflarsa (ışık bir aracın arkasında kaldı, sahne değişti), kutu kenara değerse ya da sahne
+    # kesilirse bırakılır; boşlukta kutu kalmaz. Yeni gerçek tespit gelince tutma yeniden başlar.
+    HOLD_MAX = None         # sn; None: süre sınırı yok (eşleşme sürdükçe ve ekrandayken)
+    HOLD_MATCH = 0.7        # renkli şablon eşleme benzerliği (TM_CCOEFF_NORMED) en az bu olmalı
+    HOLD_MIN_STD = 8.0      # düz (dokusuz) kesitler her yerle eşleşir: tutulmaz
+    HOLD_EDGE = 4           # piksel: kutu kenara bu kadar yakınsa ekrandan çıkıyor demektir
     HOLD_VEL_WINDOW = 0.6   # sn: hız, son görülmeden bu kadar önceki kutuya göre hesaplanır
+    CUT_DIFF = 30.0         # küçültülmüş gri karelerin ortalama farkı bunu aşarsa sahne kesildi sayılır
 
-    def _predict(self, tr, t, W, H):
-        """Gösterilmiş izin t anındaki tahmini kutusu; ekrandan çıktıysa (ya da süre sınırı dolduysa) None."""
-        k1, t1, b1, _ = tr.frames[-1]
-        if t <= t1 or (self.HOLD_MAX is not None and t - t1 > self.HOLD_MAX):
-            return None
-        e = self.HOLD_EDGE
-        if b1[0] <= e or b1[1] <= e or b1[2] >= W - e or b1[3] >= H - e:
-            return None                        # son görüldüğünde zaten kenardaydı: ekrandan çıkıyor
-        cx, cy = (b1[0] + b1[2]) / 2, (b1[1] + b1[3]) / 2
-        bw, bh = b1[2] - b1[0], b1[3] - b1[1]
-        vx = vy = 0.0
-        grow = 1.0
+    def _scene(self, k, frame_rgb):
+        """Her karede bir kez: kare (şablon eşleme için) ve sahne kesmesi denetimi."""
+        g = cv2.cvtColor(cv2.resize(frame_rgb, (64, 36), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
+        th = g.astype(np.float32)
+        if self._thumb is not None and float(np.abs(th - self._thumb).mean()) > self.CUT_DIFF:
+            self.cut_k = k
+        self._thumb, self._frame, self._frame_k = th, frame_rgb, k
+
+    def _motion(self, tr):
+        """Son gerçek tespitlerden saniyedeki kayma (vx, vy) ve büyüme oranı."""
+        _, t1, b1, _ = tr.frames[-1]
         old = [f for f in tr.frames[:-1] if t1 - self.HOLD_VEL_WINDOW <= f[1] < t1]
-        if old:
-            _, t0, b0, _ = old[0]
-            dt = max(t1 - t0, 1e-3)
-            vx = ((b1[0] + b1[2]) - (b0[0] + b0[2])) / 2 / dt
-            vy = ((b1[1] + b1[3]) - (b0[1] + b0[3])) / 2 / dt
-            grow = min(max(bh / max(b0[3] - b0[1], 1), 0.5), 2.0) ** (1 / dt)
-        dt = t - t1
-        sc = min(grow ** dt, 3.0)
-        cx, cy, bw, bh = cx + vx * dt, cy + vy * dt, bw * sc, bh * sc
-        box = (int(cx - bw / 2), int(cy - bh / 2), int(cx + bw / 2), int(cy + bh / 2))
-        if box[0] < 0 or box[1] < 0 or box[2] > W or box[3] > H:
-            return None                        # tahmini kutu ekrandan çıktı
-        return box
+        if not old:
+            return 0.0, 0.0, 1.0
+        _, t0, b0, _ = old[0]
+        dt = max(t1 - t0, 1e-3)
+        vx = ((b1[0] + b1[2]) - (b0[0] + b0[2])) / 2 / dt
+        vy = ((b1[1] + b1[3]) - (b0[1] + b0[3])) / 2 / dt
+        grow = min(max((b1[3] - b1[1]) / max(b0[3] - b0[1], 1), 0.5), 2.0) ** (1 / dt)
+        return vx, vy, grow
+
+    def _near_edge(self, b, W, H):
+        e = self.HOLD_EDGE
+        return b[0] <= e or b[1] <= e or b[2] >= W - e or b[3] >= H - e
+
+    def _match(self, tr, t):
+        """Tutulan izin bu karedeki kutusu: şablon beklenen yerin çevresinde bulunursa kutu, yoksa None."""
+        g = self._frame
+        H, W = g.shape[:2]
+        k1, t1, b1, _ = tr.frames[-1]
+        if self.HOLD_MAX is not None and t - t1 > self.HOLD_MAX:
+            return None
+        base, tb = (tr.hold_box, tr.hold_t) if tr.hold_box is not None else (b1, t1)
+        dt = t - tb
+        if dt <= 0 or tr.tmpl is None:
+            return None
+        vx, vy, grow = self._motion(tr)
+        sc = min(max(grow ** dt, 0.8), 1.25)
+        cx, cy = (base[0] + base[2]) / 2 + vx * dt, (base[1] + base[3]) / 2 + vy * dt
+        nw, nh = max(6, round((base[2] - base[0]) * sc)), max(6, round((base[3] - base[1]) * sc))
+        tm = cv2.resize(tr.tmpl, (nw, nh), interpolation=cv2.INTER_LINEAR)
+        if float(cv2.cvtColor(tm, cv2.COLOR_RGB2GRAY).std()) < self.HOLD_MIN_STD:
+            return None
+        m = int(0.5 * max(nw, nh)) + 6
+        x1, y1 = max(0, int(cx - nw / 2 - m)), max(0, int(cy - nh / 2 - m))
+        x2, y2 = min(W, int(cx + nw / 2 + m)), min(H, int(cy + nh / 2 + m))
+        if x2 - x1 < nw or y2 - y1 < nh:
+            return None
+        res = cv2.matchTemplate(g[y1:y2, x1:x2], tm, cv2.TM_CCOEFF_NORMED)
+        _, mv, _, ml = cv2.minMaxLoc(res)
+        if mv < self.HOLD_MATCH:
+            return None
+        box = (x1 + ml[0], y1 + ml[1], x1 + ml[0] + nw, y1 + ml[1] + nh)
+        # Şablon yenilenmez: son gerçek tespitin kesiti kalır (yenilemek kutuyu yavaşça başka şeye kaydırıyor)
+        return None if self._near_edge(box, W, H) else box
 
     def _holdable(self, key, tr, k):
-        return (tr.shown_det is not None and not tr.wrong and key[0] == self.segment and bool(tr.frames)
-                and tr.frames[-1][0] < k and self.visible(tr))
+        return (tr.shown_det is not None and not tr.wrong and not tr.hold_dead and key[0] == self.segment
+                and bool(tr.frames) and tr.frames[-1][0] < k and self.cut_k <= tr.frames[-1][0]
+                and self.visible(tr))
 
-    def _find_held(self, key, k, t, box, W, H):
-        """Yeni iz numarası, tutulmakta olan (gösterilmiş) bir izin tahmini yerinde mi? Öyleyse o iz."""
+    def _find_held(self, key, k, box):
+        """Yeni iz numarası, tutulmakta olan (gösterilmiş) bir izin yerinde mi? Öyleyse o iz."""
         best, best_iou = None, 0.3
         for other, o in self.tracks.items():
             if other == key or not self._holdable(other, o, k):
                 continue
-            pb = self._predict(o, t, W, H)
-            if pb is not None and _iou(box, pb) >= best_iou:
-                best, best_iou = other, _iou(box, pb)
+            ref = o.hold_box if o.hold_box is not None else o.frames[-1][2]
+            v = _iou(box, ref)
+            if v >= best_iou:
+                best, best_iou = other, v
         return best
 
-    def held(self, k, t, dets, frame_shape):
-        """Bu karede tespit edilmeyen ama daha önce gösterilmiş izler: [(Detection, iz)].
+    def held(self, k, t, dets):
+        """Bu karede tespit edilmeyen ama daha önce gösterilmiş ve hâlâ görünen izler: [(Detection, iz)].
 
-        Kutu son hızıyla ilerletilir ve büyüme oranıyla ölçeklenir (yaklaşan ışık büyür, kenara kayar).
-        Bu karedeki bir tespitle çakışıyorsa (aynı nesne, henüz bağlanmamış başka iz) çizilmez.
+        update() bu kare için çağrıldıktan sonra çağrılır. Bu karedeki bir tespitle çakışan tutma
+        (aynı nesne, henüz bağlanmamış başka iz) çizilmez.
         """
         from pipeline import Detection
-        H, W = frame_shape[:2]
+        if self._frame is None or self._frame_k != k:
+            return []
+        H, W = self._frame.shape[:2]
         now = [tuple(d.box) for d in dets]
         out = []
         for key, tr in self.tracks.items():
-            if tr.shown_k == k or not self._holdable(key, tr, k):
+            if tr.shown_k == k:
                 continue
-            box = self._predict(tr, t, W, H)
-            if box is None or any(_iou(box, b) >= 0.2 for b in now):
+            if not self._holdable(key, tr, k):
+                if tr.tmpl is not None and tr.frames and tr.frames[-1][0] < k:
+                    tr.tmpl = None             # artık tutulmayacak: belleği boşalt
+                continue
+            box = self._match(tr, t)
+            if box is None:
+                tr.hold_dead, tr.tmpl = True, None
+                continue
+            tr.hold_box, tr.hold_t = box, t
+            if any(_iou(box, b) >= 0.2 for b in now):
                 continue
             sd = tr.shown_det
             out.append((Detection(box, sd.det_conf, sd.class_id, sd.cls_conf, sd.name), tr))
@@ -232,6 +285,8 @@ class SignTracker:
         dst.samples = (dst.samples + src.samples)[:6]
         if src.shown_k > dst.shown_k:
             dst.shown_det, dst.shown_k = src.shown_det, src.shown_k
+        if src.frames and src.frames[-1][0] == dst.frames[-1][0]:     # en son görülen kesit kaynağınki
+            dst.tmpl, dst.hold_box, dst.hold_dead = src.tmpl, None, False
         for kk, lst in self.index.items():
             self.index[kk] = [(dst_key if a == src_key else a, b) for a, b in lst]
         for a, b in list(self.alias.items()):
@@ -244,6 +299,7 @@ class SignTracker:
         """dets: Detection listesi (track_id ve probs dolu). Gösterilecek [(det, iz)] döndürür."""
         out = []
         h, w = frame_rgb.shape[:2]
+        self._scene(k, frame_rgb)
         for d in dets:
             box = tuple(int(v) for v in d.box)
             if d.track_id is None:          # iz atanamadı: tek karelik geçici iz
@@ -262,7 +318,7 @@ class SignTracker:
                     key = prev
             if key not in self.tracks and key[0] == self.segment:
                 # Takip kısa süre koptu ve aynı nesneye yeni numara verdi: ekranda tutulan ize bağla
-                held = self._find_held(key, k, t, box, w, h)
+                held = self._find_held(key, k, box)
                 if held is not None:
                     self.alias[key] = held
                     key = held
@@ -279,6 +335,9 @@ class SignTracker:
             tr.first_t, tr.last_t = min(tr.first_t, t), max(tr.last_t, t)
             tr.probs += d.probs * d.det_conf
             tr.frames.append((k, t, box, float(d.det_conf)))
+            x1, y1, x2, y2 = box
+            tr.tmpl = self._frame[max(0, y1):y2, max(0, x1):x2].copy()
+            tr.hold_box, tr.hold_dead = None, False
             score = d.det_conf * float(d.probs[tr.cls] if tr.cls < len(d.probs) else d.probs.max())
             x1, y1, x2, y2 = box
             size = (x2 - x1) * (y2 - y1)

@@ -1437,8 +1437,8 @@ class App:
                     continue                     # gösterim eşiği yalnızca ilk gösterimde
                 tr.shown_det, tr.shown_k = self.shown_det(d, tr), k
                 disp.append(tr.shown_det)
-            # Gösterilmiş ama bu karede tespit edilemeyen izler ekrandan çıkana kadar tutulur
-            disp += [hd for hd, tr in trk.held(k, t, dets, frame.shape) if self.unknown_ok(tr)]
+            # Gösterilmiş ama bu karede tespit edilemeyen izler, görüntüleri o noktada durdukça tutulur
+            disp += [hd for hd, tr in trk.held(k, t, dets) if self.unknown_ok(tr)]
             if single:
                 # Duraklatılmışken atlandı: izler henüz onaylanmadı, o karedeki tüm geçerli tespitleri göster
                 from classes import REJECT_CLASS

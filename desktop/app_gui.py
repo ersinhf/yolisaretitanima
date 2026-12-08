@@ -252,6 +252,7 @@ class App:
         self.ui_q = queue.Queue()
         self.job_q = queue.Queue()
         self.stop_evt = threading.Event()
+        self.save_req = False        # yalnızca 'Bitir ve kaydet' ile True: çıktı videosu ve kayıtlar yazılır
         self.busy = False
         self.ready = False
         self.rec = None
@@ -849,6 +850,7 @@ class App:
 
     def start(self, job):
         self.stop_evt.clear()
+        self.save_req = False
         self.ctrl.update(paused=False, seek=None, step=STEPS[self.step_var.get()], realtime=self.realtime_var.get())
         self.set_busy(True)
         self.det_tree.delete(*self.det_tree.get_children())
@@ -859,6 +861,7 @@ class App:
         self.job_q.put(job)
 
     def stop(self):
+        self.save_req = True
         self.stop_evt.set()
         self.status.config(text="Kaydediliyor…")
 
@@ -1327,6 +1330,15 @@ class App:
              "visible": lambda tr: trk.visible(tr) and self.unknown_ok(tr), "sent": sent}
         self.post("session", s)
         out_path = self.store.output_path(Path(source).name if kind == "video" else "kamera", ".mp4")
+        # İşlenmiş video önce geçici klasöre yazılır; çıktılar klasörüne yalnızca 'Bitir ve kaydet' ile taşınır
+        import shutil
+        import tempfile
+        for old in Path(tempfile.gettempdir()).glob("yolisareti_cikti_*.mp4"):   # önceki yarım kalanlar
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        tmp_out = Path(tempfile.gettempdir()) / f"yolisareti_cikti_{out_path.name}"
         # İşlenmiş videoyu yazmak ~14 ms/kare sürüyor: ayrı iş parçacığında, görüntüyü bekletmeden
         wq = queue.Queue(maxsize=48)
 
@@ -1338,7 +1350,7 @@ class App:
                     break
                 if writer is None:
                     h, w = item.shape[:2]
-                    writer = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+                    writer = cv2.VideoWriter(str(tmp_out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
                 writer.write(item)
             if writer is not None:
                 writer.release()
@@ -1475,9 +1487,13 @@ class App:
         cap.release()
         wq.put(None)
         wt.join()
-        if processed == 0:
-            self.post("error", "Kaynaktan hiç kare okunamadı.")
+        if processed == 0 or not self.save_req:
+            # 'Bitir ve kaydet'e basılmadı (pencere kapatıldı): video ve kayıtlar saklanmaz
+            tmp_out.unlink(missing_ok=True)
+            if processed == 0:
+                self.post("error", "Kaynaktan hiç kare okunamadı.")
             return
+        shutil.move(str(tmp_out), str(out_path))
         dt = time.perf_counter() - t0
         stamp = f"{datetime.now():%Y%m%d_%H%M%S}"
         signs, det_rows = self.save_signs(s, stamp)

@@ -76,6 +76,8 @@ pip install -r requirements.txt
 ```powershell
 python src/prepare_detector_tr.py
 python src/train_detector.py --data data/det_tr/data.yaml --name yolo_1cls_tr --weights models/yolo_1cls.pt --epochs 20
+python src/prepare_ttlr.py                    # data/ttlr_v2/ham/: TTLR v2 (train/, test/, *.csv)
+python src/train_detector.py --data data/det_tr_ttlr.yaml --name yolo_1cls_tr_ttlr --weights models/yolo_1cls_tr.pt --epochs 20 --extra-test data/ttlr_v2/test.yaml
 python src/build_reject_data.py --tr
 python src/build_turkish_data.py
 python src/train_classifier.py --model resnet18 --tr
@@ -127,6 +129,8 @@ outputs/    rapordaki grafikler ve sonuç dosyaları
 - Türk levhası çizimleri: Wikimedia Commons (CC BY-SA 4.0).
 - **DFG Traffic Sign Dataset** (Slovenya): Tabernik ve Skočaj, IEEE T-ITS 2019. CC BY-NC-SA 4.0.
 - **Mapillary Traffic Sign Dataset** (MTSD): Ertler ve diğerleri, ECCV 2020. Araştırma sürümü, ticari olmayan kullanım.
+- **TTLR** Türk trafik ışığı veri seti (v2): Kılıç ve Aydın, Traitement du Signal 39(5), 2022. Yalnızca tespit modeli
+  (`yolo_1cls_tr_ttlr`) için; yakın ve büyük trafik ışıklarında bulma oranını TTLR testinde %24'ten %76'ya çıkardı.
 
 Bu iki veri seti ticari kullanıma izin vermediği için, onlarla eğitilen sınıflandırıcı modeli
 (`resnet18_ret_tr`) yalnızca eğitim ve araştırma amaçlı kullanılabilir.

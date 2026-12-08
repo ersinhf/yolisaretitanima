@@ -1423,11 +1423,22 @@ class App:
                 break
             t = k / fps
             self.rec.det_conf = self.thr["det"]
-            dets = [d for d in self.rec(frame, track=True) if d.det_conf * d.cls_conf >= self.thr["min"] * 0.5]
+            # Ekranda gösterilmiş bir ize ait tespitler eşikten geçirilmez: uzaktaki ışığın güveni
+            # eşiğin çevresinde gidip geldiğinde kutu yanıp sönmesin
+            dets = [d for d in self.rec(frame, track=True)
+                    if d.det_conf * d.cls_conf >= self.thr["min"] * 0.5 or trk.was_shown(d)]
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             shown = trk.update(k, t, dets, rgb)
-            disp = [self.shown_det(d, tr) for d, tr in shown
-                    if not tr.wrong and self.unknown_ok(tr) and d.det_conf * tr.conf >= self.thr["min"]]
+            disp = []
+            for d, tr in shown:
+                if tr.wrong or not self.unknown_ok(tr):
+                    continue
+                if tr.shown_det is None and d.det_conf * tr.conf < self.thr["min"]:
+                    continue                     # gösterim eşiği yalnızca ilk gösterimde
+                tr.shown_det, tr.shown_k = self.shown_det(d, tr), k
+                disp.append(tr.shown_det)
+            # Gösterilmiş ama bu karede tespit edilemeyen izler ekrandan çıkana kadar tutulur
+            disp += [hd for hd, tr in trk.held(k, t, dets, frame.shape) if self.unknown_ok(tr)]
             if single:
                 # Duraklatılmışken atlandı: izler henüz onaylanmadı, o karedeki tüm geçerli tespitleri göster
                 from classes import REJECT_CLASS

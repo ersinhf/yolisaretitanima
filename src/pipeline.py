@@ -48,6 +48,7 @@ CLASS_TO_CATEGORY[REJECT_CLASS] = "Tanınmayan"  # yalnızca keep_rejected ile g
 LIGHT_CLASSES = CATEGORIES["Trafik ışığı"]          # kırmızı, sarı, yeşil (yukarıdan aşağı lamba sırası)
 LIGHT_RULE_MIN_H = 60      # lamba kuralı yalnızca yakın (büyük) ışıklarda
 LIGHT_RULE_MARGIN = 0.2    # en parlak lamba ikinciden en az bu oranda parlak olmalı
+TRACK_LOW_CONF = 0.1      # videoda var olan izi sürdürmek için en düşük tespit güveni (ByteTrack)
 _LAMP_HUE = (lambda H: (H <= 15) | (H >= 160),       # üst lamba kırmızı
              lambda H: (H >= 12) & (H <= 35),         # orta lamba sarı
              lambda H: (H >= 45) & (H <= 100))        # alt lamba yeşil
@@ -249,8 +250,16 @@ class TrafficSignRecognizer:
         """
         t0 = time.perf_counter()
         if track:
-            r = self.detector.track(image_bgr, imgsz=self.imgsz, conf=self.det_conf, persist=True,
+            # ByteTrack'in ikinci aşaması: eşiğin altındaki (>= TRACK_LOW_CONF) kutular yeni iz başlatmaz,
+            # yalnızca var olan izi sürdürür. Uzaktaki ışığın güveni bir kare düşünce iz kopmasın.
+            lo = min(self.det_conf, TRACK_LOW_CONF)
+            for tk in getattr(getattr(self.detector, "predictor", None), "trackers", None) or []:
+                tk.args.track_high_thresh = tk.args.new_track_thresh = self.det_conf
+                tk.args.track_low_thresh = lo
+            r = self.detector.track(image_bgr, imgsz=self.imgsz, conf=lo, persist=True,
                                     tracker="bytetrack.yaml", verbose=False)[0]
+            if r.boxes.id is None:     # iz yok: ham tespitler döner, düşük güvenliler atılır
+                r = r[r.boxes.conf >= self.det_conf]
         else:
             r = self.detector.predict(image_bgr, imgsz=self.imgsz, conf=self.det_conf, verbose=False)[0]
         t1 = time.perf_counter()

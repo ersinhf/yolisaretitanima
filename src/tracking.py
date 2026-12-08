@@ -5,6 +5,7 @@ YOLO + ByteTrack her tespite bir iz numarası verir. Bu modül her iz için:
   - en az `min_frames` karede görülmeyen izleri saymaz (tek karelik yanlış tespitler elenir)
   - "Levha değil" oyu kazanan izleri saymaz ve göstermez
   - her iz için en net kesiti saklar (galerideki ekran görüntüsü)
+  - ekranda bir kez gösterilen izi, tespit birkaç kare kaçsa da ekrandan çıkana kadar tutar (hold)
 
 Videoda ileri/geri atlandığında ByteTrack sıfırlanır ve iz numaraları yeniden başlar; bu yüzden
 izler (bölüm_no, iz_no) çiftiyle tutulur.
@@ -58,6 +59,8 @@ class Track:
     wrong: bool = False                            # kullanıcı "yanlış tespit" dedi
     samples: list = field(default_factory=list)    # geri bildirim için birkaç sıkı kesit
     override: int = None                           # kullanıcının elle verdiği sınıf (oylamanın önüne geçer)
+    shown_det: object = None                       # ekranda son çizilen kutu (Detection); None: hiç gösterilmedi
+    shown_k: int = -1                              # son çizildiği kare
 
     @property
     def cls(self):
@@ -115,6 +118,86 @@ class SignTracker:
         """Videoda atlama yapıldı: iz numaraları yeniden başlar."""
         self.segment += 1
 
+    def key_of(self, d):
+        """Tespitin bağlı olduğu iz anahtarı (ByteTrack numarası + birleştirmeler)."""
+        if d.track_id is None:
+            return None
+        k = (self.segment, d.track_id)
+        return self.alias.get(k, k)
+
+    def was_shown(self, d):
+        """Bu tespit, ekranda daha önce gösterilmiş bir ize mi ait?"""
+        tr = self.tracks.get(self.key_of(d))
+        return tr is not None and tr.shown_det is not None
+
+    # Gösterilmiş iz, tespit gelmeyen karelerde son hızıyla ilerletilip çizilir: kutu ekranın kenarına
+    # değince (ışık/levha ekrandan çıkıyor) ya da bu kadar saniye hiç tespit gelmezse bırakılır.
+    HOLD_MAX = 3.0
+    HOLD_EDGE = 4           # piksel: son görülen kutu kenara bu kadar yakınsa ekrandan çıkıyor demektir
+    HOLD_VEL_WINDOW = 0.6   # sn: hız, son görülmeden bu kadar önceki kutuya göre hesaplanır
+
+    def _predict(self, tr, t, W, H):
+        """Gösterilmiş izin t anındaki tahmini kutusu; ekrandan çıktıysa ya da süre dolduysa None."""
+        k1, t1, b1, _ = tr.frames[-1]
+        if not (0 < t - t1 <= self.HOLD_MAX):
+            return None
+        e = self.HOLD_EDGE
+        if b1[0] <= e or b1[1] <= e or b1[2] >= W - e or b1[3] >= H - e:
+            return None                        # son görüldüğünde zaten kenardaydı: ekrandan çıkıyor
+        cx, cy = (b1[0] + b1[2]) / 2, (b1[1] + b1[3]) / 2
+        bw, bh = b1[2] - b1[0], b1[3] - b1[1]
+        vx = vy = 0.0
+        grow = 1.0
+        old = [f for f in tr.frames[:-1] if t1 - self.HOLD_VEL_WINDOW <= f[1] < t1]
+        if old:
+            _, t0, b0, _ = old[0]
+            dt = max(t1 - t0, 1e-3)
+            vx = ((b1[0] + b1[2]) - (b0[0] + b0[2])) / 2 / dt
+            vy = ((b1[1] + b1[3]) - (b0[1] + b0[3])) / 2 / dt
+            grow = min(max(bh / max(b0[3] - b0[1], 1), 0.5), 2.0) ** (1 / dt)
+        dt = t - t1
+        sc = min(grow ** dt, 3.0)
+        cx, cy, bw, bh = cx + vx * dt, cy + vy * dt, bw * sc, bh * sc
+        box = (int(cx - bw / 2), int(cy - bh / 2), int(cx + bw / 2), int(cy + bh / 2))
+        if box[0] < 0 or box[1] < 0 or box[2] > W or box[3] > H:
+            return None                        # tahmini kutu ekrandan çıktı
+        return box
+
+    def _holdable(self, key, tr, k):
+        return (tr.shown_det is not None and not tr.wrong and key[0] == self.segment and bool(tr.frames)
+                and tr.frames[-1][0] < k and self.visible(tr))
+
+    def _find_held(self, key, k, t, box, W, H):
+        """Yeni iz numarası, tutulmakta olan (gösterilmiş) bir izin tahmini yerinde mi? Öyleyse o iz."""
+        best, best_iou = None, 0.3
+        for other, o in self.tracks.items():
+            if other == key or not self._holdable(other, o, k):
+                continue
+            pb = self._predict(o, t, W, H)
+            if pb is not None and _iou(box, pb) >= best_iou:
+                best, best_iou = other, _iou(box, pb)
+        return best
+
+    def held(self, k, t, dets, frame_shape):
+        """Bu karede tespit edilmeyen ama daha önce gösterilmiş izler: [(Detection, iz)].
+
+        Kutu son hızıyla ilerletilir ve büyüme oranıyla ölçeklenir (yaklaşan ışık büyür, kenara kayar).
+        Bu karedeki bir tespitle çakışıyorsa (aynı nesne, henüz bağlanmamış başka iz) çizilmez.
+        """
+        from pipeline import Detection
+        H, W = frame_shape[:2]
+        now = [tuple(d.box) for d in dets]
+        out = []
+        for key, tr in self.tracks.items():
+            if tr.shown_k == k or not self._holdable(key, tr, k):
+                continue
+            box = self._predict(tr, t, W, H)
+            if box is None or any(_iou(box, b) >= 0.2 for b in now):
+                continue
+            sd = tr.shown_det
+            out.append((Detection(box, sd.det_conf, sd.class_id, sd.cls_conf, sd.name), tr))
+        return out
+
     def visible(self, tr):
         return (tr.n >= self.min_frames and tr.cls != REJECT_CLASS and not tr.wrong
                 and (tr.override is not None or confident(tr.cls, tr.conf)))
@@ -146,6 +229,8 @@ class SignTracker:
             dst.best_score, dst.best_crop, dst.best_frame = src.best_score, src.best_crop, src.best_frame
             dst.best_t, dst.best_box = src.best_t, src.best_box
         dst.samples = (dst.samples + src.samples)[:6]
+        if src.shown_k > dst.shown_k:
+            dst.shown_det, dst.shown_k = src.shown_det, src.shown_k
         for kk, lst in self.index.items():
             self.index[kk] = [(dst_key if a == src_key else a, b) for a, b in lst]
         for a, b in list(self.alias.items()):
@@ -174,6 +259,12 @@ class SignTracker:
                     else:
                         self.alias[key] = prev
                     key = prev
+            if key not in self.tracks and key[0] == self.segment:
+                # Takip kısa süre koptu ve aynı nesneye yeni numara verdi: ekranda tutulan ize bağla
+                held = self._find_held(key, k, t, box, w, h)
+                if held is not None:
+                    self.alias[key] = held
+                    key = held
             tr = self.tracks.get(key)
             if tr is None:
                 tr = self.tracks[key] = Track(key, k, t, probs=np.zeros_like(d.probs))

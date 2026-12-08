@@ -45,6 +45,45 @@ CATEGORY_COLORS = {
 CLASS_TO_CATEGORY = {c: cat for cat, ids in CATEGORIES.items() for c in ids}
 LIGHT_COLORS = dict(zip(CATEGORIES["Trafik ışığı"], [(220, 30, 30), (210, 150, 0), (0, 160, 60)]))
 CLASS_TO_CATEGORY[REJECT_CLASS] = "Tanınmayan"  # yalnızca keep_rejected ile görünür
+LIGHT_CLASSES = CATEGORIES["Trafik ışığı"]          # kırmızı, sarı, yeşil (yukarıdan aşağı lamba sırası)
+LIGHT_RULE_MIN_H = 60      # lamba kuralı yalnızca yakın (büyük) ışıklarda
+LIGHT_RULE_MARGIN = 0.2    # en parlak lamba ikinciden en az bu oranda parlak olmalı
+_LAMP_HUE = (lambda H: (H <= 15) | (H >= 160),       # üst lamba kırmızı
+             lambda H: (H >= 12) & (H <= 35),         # orta lamba sarı
+             lambda H: (H >= 45) & (H <= 100))        # alt lamba yeşil
+
+
+def lit_lamp(crop_rgb):
+    """Dikey ışık kasasında hangi lambanın yandığı: (0 kırmızı / 1 sarı / 2 yeşil, pay) ya da (None, 0).
+
+    Kasa üçe bölünür; her bölmede kendi renginde ve doygun piksellerin (parlaklık x doygunluk)
+    üst %10'u puanlanır. Mutlak eşik yerine lambalar kıyaslanır: yakından bakınca sönük lambanın
+    renkli camı da güneşte parlar, ama yanan lamba belirgin şekilde daha parlak ve doygundur.
+    Kenarlara giren arka plan (kırmızı çatı, gökyüzü) karışmasın diye yalnızca orta şerit kullanılır.
+    Işık kasası koyu olmalı ve yanan renk tek bölmede toplanmalı: kırmızı direk gibi baştan sona
+    aynı renkte olan nesneler böylece elenir."""
+    h, w = crop_rgb.shape[:2]
+    if h < 1.6 * w:
+        return None, 0.0
+    t = h // 3
+    hsv = cv2.cvtColor(np.ascontiguousarray(crop_rgb[:3 * t, int(w * 0.2):int(round(w * 0.8))]),
+                       cv2.COLOR_RGB2HSV).astype(np.float32)
+    if np.median(hsv[..., 2]) > 110:           # kasa koyu değil
+        return None, 0.0
+    s = np.zeros(3)
+    frac = np.zeros((3, 3))                    # frac[bölme, renk]: o renkteki doygun piksel oranı
+    for k in range(3):
+        sec = hsv[k * t:(k + 1) * t].reshape(-1, 3)
+        for j in range(3):
+            frac[k, j] = (_LAMP_HUE[j](sec[:, 0]) & (sec[:, 1] >= 80)).mean()
+        m = _LAMP_HUE[k](sec[:, 0]) & (sec[:, 1] >= 80)
+        if frac[k, k] >= 0.02:
+            s[k] = np.percentile(sec[m, 2] * sec[m, 1] / 255, 90)
+    i = int(s.argmax())
+    second = np.sort(s)[-2]
+    if s[i] < 60 or max(frac[k, i] for k in range(3) if k != i) > 0.6 * frac[i, i]:
+        return None, 0.0
+    return i, float((s[i] - second) / s[i])
 
 
 def _font(size):
@@ -72,7 +111,7 @@ class Detection:
 
 class TrafficSignRecognizer:
     def __init__(self, detector=None, classifier="resnet18",
-                 det_conf=0.25, imgsz=1280, pad=0.0, similarity=False, color_check=True):
+                 det_conf=0.25, imgsz=1280, pad=0.0, similarity=False, color_check=True, light_rule=True):
         # Varsayılan tespit modeli: Türk sahneleriyle de eğitilmiş yolo_1cls_tr (yoksa GTSDB'li yolo_1cls)
         if detector is None:
             detector = "yolo_1cls_tr" if (ROOT / "models" / "yolo_1cls_tr.pt").exists() else "yolo_1cls"
@@ -87,6 +126,7 @@ class TrafficSignRecognizer:
         last = [m for m in self.classifier.modules() if isinstance(m, torch.nn.Linear)][-1]
         last.register_forward_hook(lambda m, i, o: self._feat.__setitem__("f", i[0]))
         self.color_check = color_check
+        self.light_rule = light_rule
         # Açık küme kontrolü için sınıf prototipleri (varsa)
         self.proto = None
         pf = ROOT / "models" / f"{classifier}_prototip.npz"
@@ -167,7 +207,26 @@ class TrafficSignRecognizer:
     def classify_probs(self, crops_rgb):
         """Kırpılmış levhaların tüm sınıf olasılıkları: (N, sınıf sayısı) numpy dizisi."""
         probs, feats = self.classify_features(crops_rgb)
-        return self.similarity_check(probs, feats)
+        raw = probs.copy()
+        return self.apply_light_rule(raw, self.similarity_check(probs, feats), crops_rgb)
+
+    def apply_light_rule(self, raw, probs, crops_rgb):
+        """Yakındaki trafik ışıklarında rengi yanan lambadan okur (bkz. lit_lamp).
+
+        Sınıflandırıcı eğitimde az büyük ışık gördüğü için yakın ışıkta kararsızlaşır; o zaman benzerlik
+        kontrolü ışığı "Levha değil" diye eler. Sınıflandırıcının ilk tahmini bir ışıksa ve lamba kuralı
+        emin ise ret geri alınır ve renk kuraldan gelir. Kural emin değilse hiçbir şey değişmez."""
+        if not self.light_rule or raw.shape[1] <= max(LIGHT_CLASSES):
+            return probs
+        for i, c in enumerate(raw.argmax(1)):
+            if c not in LIGHT_CLASSES or crops_rgb[i].shape[0] < LIGHT_RULE_MIN_H:
+                continue
+            lamp, margin = lit_lamp(crops_rgb[i])
+            if lamp is None or margin < LIGHT_RULE_MARGIN:
+                continue
+            probs[i] = 0
+            probs[i, LIGHT_CLASSES[lamp]] = max(0.9, float(raw[i].max()))
+        return probs
 
     def classify_crops(self, crops_rgb):
         """Kırpılmış levhaları toplu olarak sınıflandırır -> (sınıf, güven) listesi."""

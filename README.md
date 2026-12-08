@@ -94,10 +94,14 @@ python src/dfg_crops.py                       # data/dfg/: etiket/ ve indir/JPEG
 $env:MTSD_URLS = "train0=<bağlantı>`ntrain1=<bağlantı>`ntrain2=<bağlantı>`nval=<bağlantı>"
 python src/mtsd_fetch.py --cap 150            # sınıf başına en fazla 150 levha
 python src/mtsd_crops.py
-python src/build_turkish_data.py --dis        # önbellek: data/cache/tr_dis_*
-python src/train_classifier.py --model resnet18 --tr --tr-cache tr_dis
-python src/build_prototypes.py resnet18_ret_tr tr_dis
+python src/ttlr_crops.py                      # TTLR ışık kesitleri (yeni tespit modelinin kutularıyla)
+python src/build_turkish_data.py --dis --ttlr # önbellek: data/cache/tr_dis_ttlr_*
+python src/train_classifier.py --model resnet18 --tr --tr-cache tr_dis_ttlr
+python src/build_prototypes.py resnet18_ret_tr tr_dis_ttlr
 ```
+
+TTLR ışık kesitleri eklenince yakın ve büyük ışıklarda "levha değil" diye elenen ışık sayısı TTLR testinde
+141 ışıkta 24'ten 4'e indi, doğru renk 116'dan 135'e çıktı.
 
 Daha önce hiç gerçek fotoğrafı olmayan sınıflarda, eğitimde kullanılmamış MTSD görüntüleri üzerinde
 doğruluk %55'ten %93'e çıktı. Bu görüntüler eğitimdeki MTSD verisiyle aynı kaynaktan geldiği için
@@ -129,8 +133,9 @@ outputs/    rapordaki grafikler ve sonuç dosyaları
 - Türk levhası çizimleri: Wikimedia Commons (CC BY-SA 4.0).
 - **DFG Traffic Sign Dataset** (Slovenya): Tabernik ve Skočaj, IEEE T-ITS 2019. CC BY-NC-SA 4.0.
 - **Mapillary Traffic Sign Dataset** (MTSD): Ertler ve diğerleri, ECCV 2020. Araştırma sürümü, ticari olmayan kullanım.
-- **TTLR** Türk trafik ışığı veri seti (v2): Kılıç ve Aydın, Traitement du Signal 39(5), 2022. Yalnızca tespit modeli
-  (`yolo_1cls_tr_ttlr`) için; yakın ve büyük trafik ışıklarında bulma oranını TTLR testinde %24'ten %76'ya çıkardı.
+- **TTLR** Türk trafik ışığı veri seti (v2): Kılıç ve Aydın, Traitement du Signal 39(5), 2022. Tespit modeli
+  (`yolo_1cls_tr_ttlr`) ve sınıflandırıcının ışık sınıfları için. `light_*.jpg` dizisinin etiketleri görüntülerle
+  uyuşmadığı için sınıflandırıcıda kullanılmadı.
 
 Bu iki veri seti ticari kullanıma izin vermediği için, onlarla eğitilen sınıflandırıcı modeli
 (`resnet18_ret_tr`) yalnızca eğitim ve araştırma amaçlı kullanılabilir.

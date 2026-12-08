@@ -222,12 +222,26 @@ def external_crops(split, cap=None):
     return out
 
 
+def ttlr_crops(split):
+    """TTLR v2 trafik ışığı kesitleri (src/ttlr_crops.py): data/ttlr_v2/kesitler/<bölüm>/<sınıf>/"""
+    out = []
+    d = DATA / "ttlr_v2" / "kesitler" / split
+    for cls_dir in sorted(d.iterdir()) if d.exists() else []:
+        for f in sorted(cls_dir.glob("*.png")):
+            img = cv2.imread(str(f))
+            if img is not None:
+                out.append((int(cls_dir.name), cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
+    return out
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--dis", action="store_true",
                     help="MTSD ve DFG kesitlerini de ekle; önbellek tr_dis_* adıyla yazılır (eski tr_* korunur)")
     ap.add_argument("--dis-cap", type=int, default=300, help="kaynak ve sınıf başına en fazla örnek")
+    ap.add_argument("--ttlr", action="store_true",
+                    help="TTLR trafik ışığı kesitlerini de ekle; önbellek adına _ttlr eklenir")
     args = ap.parse_args()
     rf_tr, rf_va, rf_te = roboflow_crops("train"), roboflow_crops("valid"), roboflow_crops("test")
     syn_tr, syn_va = synthetic()
@@ -249,7 +263,14 @@ def main():
         print(f"Dış veri (MTSD + DFG): eğitim {len(dis_tr)}, doğrulama {len(dis_va)}")
         train += dis_tr
         val += dis_va
+    if args.ttlr:
+        tl_tr, tl_va = ttlr_crops("train"), ttlr_crops("val")
+        print(f"TTLR ışık kesiti: eğitim {len(tl_tr)} (x2), doğrulama {len(tl_va)}")
+        train += tl_tr * 2
+        val += tl_va
     tag = "tr_dis" if args.dis else "tr"
+    if args.ttlr:
+        tag += "_ttlr"
     cnt = Counter(c for c, _ in train)
     print("Eğitimde sınıf başına örnek (Türkiye ek sınıfları ve diğerleri):")
     for c in sorted(cnt):

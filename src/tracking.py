@@ -5,7 +5,7 @@ YOLO + ByteTrack her tespite bir iz numarası verir. Bu modül her iz için:
   - en az `min_frames` karede görülmeyen izleri saymaz (tek karelik yanlış tespitler elenir)
   - "Levha değil" oyu kazanan izleri saymaz ve göstermez
   - her iz için en net kesiti saklar (galerideki ekran görüntüsü)
-  - ekranda bir kez gösterilen izi, tespit birkaç kare kaçsa da ekrandan çıkana kadar tutar (hold)
+  - ekranda bir kez gösterilen izi, tespit kaçsa da ekrandan çıkana kadar tutar (hold)
 
 Videoda ileri/geri atlandığında ByteTrack sıfırlanır ve iz numaraları yeniden başlar; bu yüzden
 izler (bölüm_no, iz_no) çiftiyle tutulur.
@@ -130,16 +130,17 @@ class SignTracker:
         tr = self.tracks.get(self.key_of(d))
         return tr is not None and tr.shown_det is not None
 
-    # Gösterilmiş iz, tespit gelmeyen karelerde son hızıyla ilerletilip çizilir: kutu ekranın kenarına
-    # değince (ışık/levha ekrandan çıkıyor) ya da bu kadar saniye hiç tespit gelmezse bırakılır.
-    HOLD_MAX = 3.0
+    # Gösterilmiş iz, tespit gelmeyen karelerde son hızıyla ilerletilip çizilir ve kutu ekranın kenarına
+    # değince (ışık/levha ekrandan çıkıyor) bırakılır. HOLD_MAX: tespit gelmeden en çok kaç saniye
+    # tutulacağı; None = süre sınırı yok, yalnızca ekrandan çıkınca (ya da videoda atlanınca) bırakılır.
+    HOLD_MAX = None
     HOLD_EDGE = 4           # piksel: son görülen kutu kenara bu kadar yakınsa ekrandan çıkıyor demektir
     HOLD_VEL_WINDOW = 0.6   # sn: hız, son görülmeden bu kadar önceki kutuya göre hesaplanır
 
     def _predict(self, tr, t, W, H):
-        """Gösterilmiş izin t anındaki tahmini kutusu; ekrandan çıktıysa ya da süre dolduysa None."""
+        """Gösterilmiş izin t anındaki tahmini kutusu; ekrandan çıktıysa (ya da süre sınırı dolduysa) None."""
         k1, t1, b1, _ = tr.frames[-1]
-        if not (0 < t - t1 <= self.HOLD_MAX):
+        if t <= t1 or (self.HOLD_MAX is not None and t - t1 > self.HOLD_MAX):
             return None
         e = self.HOLD_EDGE
         if b1[0] <= e or b1[1] <= e or b1[2] >= W - e or b1[3] >= H - e:

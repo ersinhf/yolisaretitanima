@@ -113,10 +113,10 @@ class Detection:
 class TrafficSignRecognizer:
     def __init__(self, detector=None, classifier="resnet18",
                  det_conf=0.25, imgsz=1280, pad=0.0, similarity=False, color_check=True, light_rule=True):
-        # Varsayılan tespit modeli: Türk sahneleri ve TTLR trafik ışıklarıyla eğitilmiş yolo_1cls_tr_ttlr;
-        # yoksa yolo_1cls_tr, o da yoksa GTSDB'li yolo_1cls
+        # Varsayılan tespit modeli: Türk sahneleri ve TTLR trafik ışıklarıyla eğitilmiş yolo_1cls_tr_ttlr2
+        # (TTLR'nin bozuk etiketli light_* görüntüleri çıkarılmış); yoksa sırayla eski modeller
         if detector is None:
-            detector = next(d for d in ("yolo_1cls_tr_ttlr", "yolo_1cls_tr", "yolo_1cls")
+            detector = next(d for d in ("yolo_1cls_tr_ttlr2", "yolo_1cls_tr_ttlr", "yolo_1cls_tr", "yolo_1cls")
                             if (ROOT / "models" / f"{d}.pt").exists() or d == "yolo_1cls")
         self.detector_name = detector
         self.detector = YOLO(str(ROOT / "models" / f"{detector}.pt"))

@@ -77,7 +77,7 @@ pip install -r requirements.txt
 python src/prepare_detector_tr.py
 python src/train_detector.py --data data/det_tr/data.yaml --name yolo_1cls_tr --weights models/yolo_1cls.pt --epochs 20
 python src/prepare_ttlr.py                    # data/ttlr_v2/ham/: TTLR v2 (train/, test/, *.csv)
-python src/train_detector.py --data data/det_tr_ttlr.yaml --name yolo_1cls_tr_ttlr --weights models/yolo_1cls_tr.pt --epochs 20 --extra-test data/ttlr_v2/test.yaml
+python src/train_detector.py --data data/det_tr_ttlr.yaml --name yolo_1cls_tr_ttlr2 --weights models/yolo_1cls_tr.pt --epochs 20 --extra-test data/ttlr_v2/test.yaml
 python src/build_reject_data.py --tr
 python src/build_turkish_data.py
 python src/train_classifier.py --model resnet18 --tr
@@ -134,8 +134,8 @@ outputs/    rapordaki grafikler ve sonuç dosyaları
 - **DFG Traffic Sign Dataset** (Slovenya): Tabernik ve Skočaj, IEEE T-ITS 2019. CC BY-NC-SA 4.0.
 - **Mapillary Traffic Sign Dataset** (MTSD): Ertler ve diğerleri, ECCV 2020. Araştırma sürümü, ticari olmayan kullanım.
 - **TTLR** Türk trafik ışığı veri seti (v2): Kılıç ve Aydın, Traitement du Signal 39(5), 2022. Tespit modeli
-  (`yolo_1cls_tr_ttlr`) ve sınıflandırıcının ışık sınıfları için. `light_*.jpg` dizisinin etiketleri görüntülerle
-  uyuşmadığı için sınıflandırıcıda kullanılmadı.
+  (`yolo_1cls_tr_ttlr2`) ve sınıflandırıcının ışık sınıfları için. `light_*.jpg` dizisinin etiketleri görüntülerle
+  uyuşmadığı için kullanılmadı.
 
 Bu iki veri seti ticari kullanıma izin vermediği için, onlarla eğitilen sınıflandırıcı modeli
 (`resnet18_ret_tr`) yalnızca eğitim ve araştırma amaçlı kullanılabilir.

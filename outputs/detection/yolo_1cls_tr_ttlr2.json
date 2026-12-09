@@ -1,0 +1,22 @@
+{
+  "variant": "1cls",
+  "weights": "models/yolo_1cls_tr.pt",
+  "imgsz": 1280,
+  "test_precision": 0.9860960772335926,
+  "test_recall": 0.9406138045992084,
+  "test_mAP50": 0.9676263721988893,
+  "test_mAP50_95": 0.8510845694435941,
+  "speed_ms": {
+    "preprocess": 1.76,
+    "inference": 8.19,
+    "loss": 0.0,
+    "postprocess": 0.62
+  },
+  "ek_test": {
+    "veri": "data/ttlr_v2/test.yaml",
+    "precision": 0.6539736209685885,
+    "recall": 0.80625,
+    "mAP50": 0.6541892270926186,
+    "mAP50_95": 0.4841129640701096
+  }
+}

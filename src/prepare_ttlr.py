@@ -8,7 +8,9 @@ Ne yapar:
   - TTLR yalnızca ışıkları etiketlemiş; görüntülerdeki levhalar etiketsiz. Bunlar eğitimde "arka plan"
     sayılmasın diye mevcut modelle bulunur ve etikete eklenir (det_conf >= 0.4, sınıflandırıcı "Levha
     değil"/"Tanınmayan" demiyor, hiçbir ışık kutusuyla çakışmıyor). Kontrol için ttlr_v2/sozde_levha.jpg.
-  - TTLR eğitiminden 40 görüntü doğrulamaya ayrılır; TTLR testi (80 görüntü) hiç eğitime girmez.
+  - light_*.jpg dizisi (eğitimde 46, testte 12 görüntü) atlanır: etiketleri görüntülerle uyuşmuyor,
+    kutular ışığın yanına, boş gökyüzüne ya da zemine düşüyor.
+  - TTLR eğitiminden 40 görüntü doğrulamaya ayrılır; TTLR testi (68 görüntü) hiç eğitime girmez.
   - data/det_tr_ttlr.yaml: det_tr eğitimi + TTLR eğitimi (3 kez), det_tr doğrulaması + 40 TTLR,
     test = det_tr testi. data/ttlr_v2/test.yaml: yalnızca TTLR testi.
 
@@ -42,10 +44,13 @@ def iou(a, b):
 
 
 def main():
-    rec = TrafficSignRecognizer(classifier="resnet18_ret_tr", similarity=True)
+    # Sözde etiketler TTLR'yi hiç görmemiş tespit modeliyle bulunur (kendi eğitim verisini etiketlemesin)
+    rec = TrafficSignRecognizer(detector="yolo_1cls_tr", classifier="resnet18_ret_tr", similarity=True)
     gt = defaultdict(list)
     for split in ("train", "test"):
         for r in csv.DictReader(open(SRC / f"{split}.csv", encoding="utf-8")):
+            if r["file"].startswith("light_"):
+                continue
             gt[(split, r["file"])].append(tuple(int(float(r[k])) for k in ("xmin", "ymin", "xmax", "ymax")))
     train_files = sorted(f for s, f in gt if s == "train")
     random.Random(42).shuffle(train_files)

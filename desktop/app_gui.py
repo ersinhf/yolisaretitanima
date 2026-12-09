@@ -1527,7 +1527,7 @@ class App:
         except Exception:  # noqa: BLE001
             lines.append(("  ✘ PyTorch yüklenemedi", "bad"))
         lines += [("", None), ("MODEL DOSYALARI", "h")]
-        for m in ["yolo_1cls.pt", "yolo_1cls_tr.pt", "yolo_1cls_tr_ttlr.pt"] + [f"{k}.pt" for k in CLASSIFIERS]:
+        for m in ["yolo_1cls.pt", "yolo_1cls_tr.pt", "yolo_1cls_tr_ttlr2.pt"] + [f"{k}.pt" for k in CLASSIFIERS]:
             p = ROOT / "models" / m
             if p.exists():
                 lines.append((f"  ✔ {m:22s} {p.stat().st_size / 1e6:6.1f} MB", "ok"))
